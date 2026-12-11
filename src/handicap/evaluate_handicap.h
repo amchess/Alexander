@@ -143,6 +143,39 @@ struct HandicapConfig {
 // Variabile globale per configurare la modalità handicap
 extern HandicapConfig handicapConfig;
 
+// Blunder profile of an avatar: optional lines of the .avt file, values 0-100 like the weights.
+//   Blunders(<phase>,<zone>)  standard deviation, in centipawns, of the error added to every
+//                             evaluation of a position of that phase and zone:
+//                             phase from the Smirnov index material^2 / (3 * (plies + 1)), as in
+//                             the card of the avatar analyzer: opening from 40, middlegame from 10,
+//                             endgame below 10 (material: pawn 1, knight and bishop 3, rook 5, queen 9);
+//                             zone group from the win probability of the side to move: Petrosian up
+//                             to LOW_PETROSIAN_MAX, Tal above CAPABLANCA_TAL_MAX, Capablanca between.
+//   Blunders(depth)           plies added to the Handicapped Depth: the strength comes from these
+//                             errors, so the search can be deeper than the one of the Elo.
+// The profile is used only with UCI_LimitStrength and "Simulate human blunders": in place of the
+// errors computed from the Elo. An avatar file without these lines plays exactly as before.
+enum BlunderPhase {
+    BLUNDER_OPENING,
+    BLUNDER_MIDDLEGAME,
+    BLUNDER_ENDGAME,
+    BLUNDER_PHASE_NB
+};
+enum BlunderZone {
+    BLUNDER_PETROSIAN,
+    BLUNDER_CAPABLANCA,
+    BLUNDER_TAL,
+    BLUNDER_ZONE_NB
+};
+struct BlunderProfile {
+    bool active                                       = false;
+    int  amplitude[BLUNDER_PHASE_NB][BLUNDER_ZONE_NB] = {};  // centipawns
+    int  extraDepth                                   = 0;
+};
+inline BlunderProfile blunderProfile;
+// Plies to add to the Handicapped Depth: those of the profile when it is in use, otherwise 0
+int blunder_profile_extra_depth();
+
 void   loadAvatar(const std::string& fname);  //avatar
 void   initHandicapMode(const OptionsMap&);   //handicap mode
 double compute_position_complexity(const Position& pos);

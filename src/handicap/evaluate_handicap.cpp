@@ -33,6 +33,7 @@
 #include "../shashin/shashin_types.h"
 #include "../shashin/shashin_manager.h"
 #include <random>  //from Handicap mode
+#include <cmath>
 #include <array>   // included for std::array
 #include <cstdint>
 
@@ -339,6 +340,44 @@ Value get_handicap_value(Value           baseEvaluation,
     return baseEvaluation;
 }
 
+// Phase of a position as in the card of the avatar analyzer (Smirnov index material^2 / (3 * (plies + 1)):
+// opening from 40, middlegame from 10, endgame below 10), integer form of the same thresholds
+BlunderPhase blunder_phase(const Position& pos) {
+    const int material = pos.count<PAWN>() + 3 * pos.count<KNIGHT>() + 3 * pos.count<BISHOP>()
+                       + 5 * pos.count<ROOK>() + 9 * pos.count<QUEEN>();
+    const int plies = pos.game_ply() + 1;
+    return material * material >= 120 * plies ? BLUNDER_OPENING
+         : material * material >= 30 * plies  ? BLUNDER_MIDDLEGAME
+                                              : BLUNDER_ENDGAME;
+}
+
+// Zone group of a win probability of the side to move
+BlunderZone blunder_zone(uint8_t wp) {
+    return wp <= LOW_PETROSIAN_MAX ? BLUNDER_PETROSIAN
+         : wp <= CAPABLANCA_TAL_MAX ? BLUNDER_CAPABLANCA
+                                    : BLUNDER_TAL;
+}
+
+// Error of the avatar's blunder profile: normal, with the standard deviation of the phase and zone
+// of the position (centipawns), larger in complex positions; final clamp as for the errors of the Elo.
+// Every evaluation gets it: the amplitudes are calibrated on the errors of the player.
+Value get_profile_value(Value baseEvaluation, const Position& pos, bool complexPosition) {
+    const uint8_t wp = WDLModel::get_win_probability(baseEvaluation, pos);
+    double sigma = blunderProfile.amplitude[blunder_phase(pos)][blunder_zone(wp)] * double(PawnValue) / 100.0;
+    if (sigma <= 0.0)
+        return baseEvaluation;
+    if (complexPosition)
+        sigma *= COMPLEX_POSITION_MULTIPLIER;
+
+    std::normal_distribution<double> errorDis(0.0, sigma);
+    baseEvaluation += Value(std::lround(errorDis(tls_rng)));
+
+    const uint8_t wpAfter = WDLModel::get_win_probability(baseEvaluation, pos);
+    const auto    bounds =
+      std::minmax(min_max_threshold[wpAfter].min_value, min_max_threshold[wpAfter].max_value);
+    return std::clamp(baseEvaluation, bounds.first, bounds.second);
+}
+
 }  // End Anonymous Namespace (Qui finiscono tutte le helper private)
 
 
@@ -350,6 +389,10 @@ Value get_handicap_value(Value           baseEvaluation,
 Value get_perturbated_value(const Position& pos, Value baseEvaluation) {
     // 1. Calculate Complexity ONCE here (Expensive part)
     bool isPosComplex = isComplex(pos);
+
+    // The avatar brings the errors of its player: they replace those computed from the Elo
+    if (blunderProfile.active)
+        return get_profile_value(baseEvaluation, pos, isPosComplex);
 
     // 2. Pass the result down to avoid re-calculation
     if (should_apply_perturbation(handicapConfig.uciElo, pos, isPosComplex))
@@ -383,7 +426,16 @@ void initHandicapMode(const OptionsMap& options) {
 }
 
 // load() reads avatar values
+int blunder_profile_extra_depth() {
+    return handicapConfig.limitStrength && handicapConfig.simulateHumanBlunders && blunderProfile.active
+           ? blunderProfile.extraDepth
+           : 0;
+}
+
 void loadAvatar(const std::string& fname) {
+
+    // A new avatar brings its own blunder profile, or none
+    blunderProfile = BlunderProfile();
 
     if (fname.empty())
     {
@@ -452,6 +504,24 @@ void loadAvatar(const std::string& fname) {
         if ((it = weightsProperties.find(Weights[i].egName)) != weightsProperties.end())
             Weights[i].eg = it->second;
     }
+
+    // Blunder profile (optional): Blunders(<phase>,<zone>) and Blunders(depth)
+    static const char* phaseNames[BLUNDER_PHASE_NB] = {"opening", "middlegame", "endgame"};
+    static const char* zoneNames[BLUNDER_ZONE_NB]   = {"Petrosian", "Capablanca", "Tal"};
+    for (int p = 0; p < BLUNDER_PHASE_NB; ++p)
+        for (int z = 0; z < BLUNDER_ZONE_NB; ++z)
+            if ((it = weightsProperties.find(std::string("Blunders(") + phaseNames[p] + ","
+                                             + zoneNames[z] + ")"))
+                != weightsProperties.end())
+            {
+                blunderProfile.amplitude[p][z] = it->second;
+                blunderProfile.active          = true;
+            }
+    if ((it = weightsProperties.find("Blunders(depth)")) != weightsProperties.end())
+        blunderProfile.extraDepth = it->second;
+    if (blunderProfile.active)
+        sync_cout << "info string Avatar blunder profile loaded (used with Simulate human blunders)"
+                  << sync_endl;
 }
 
 }  // namespace Eval

@@ -163,6 +163,23 @@ Examples:
 
 [Avatar](examples/Avatar.avt)
 
+##### Blunder profile of the avatar
+The avatar file can also tell where and how much its player errs. Optional lines, values from 0 to 100:
+
+```
+Blunders(<phase>,<zone>)=<centipawns>     phase: opening, middlegame, endgame; zone: Petrosian, Capablanca, Tal
+Blunders(depth)=<plies>
+```
+
+With *UCI_LimitStrength* and *Simulate human blunders* on, every evaluation of a position gets a normal error
+whose standard deviation is the value of its cell (larger in complex positions), in place of the errors computed
+from the Elo. The phase is the Smirnov index material² / (3 × (plies + 1)) (pawn 1, knight and bishop 3, rook 5,
+queen 9): opening from 40, middlegame from 10, endgame below 10. The zone comes from the win probability of the
+side to move: Petrosian up to 24, Tal above 75, Capablanca between. *Blunders(depth)* adds plies to the Handicapped
+Depth, since the strength then comes from these errors. The private tool calibrates the values on the errors of the
+player in his games. An avatar file without these lines plays exactly as before, and the versions of Alexander
+without the profile ignore the lines.
+
 
 ### Sygyzy End Game table bases
 

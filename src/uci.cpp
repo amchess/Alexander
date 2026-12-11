@@ -274,7 +274,9 @@ Search::LimitsType UCIEngine::parse_limits(std::istream& is) {
     //from true handicap mode begin
     if (Eval::handicapConfig.limitStrength && Eval::handicapConfig.handicappedDepth)
     {
-        limits.depth = getHandicapDepth(Eval::handicapConfig.uciElo);
+        // plus the plies of the avatar's blunder profile, when in use
+        limits.depth =
+          getHandicapDepth(Eval::handicapConfig.uciElo) + Eval::blunder_profile_extra_depth();
     }
     //from true handicap mode end
     while (is >> token)
