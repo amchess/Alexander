@@ -149,7 +149,9 @@ Elo range     | Handicapped Depth |
 | [2400,3190] | [13,20]           |
 
 #### Simulate human blunders
-If enabled, the engine not only simulates the thought process of a player of a certain level but also the mistakes he can make. These mistakes become more frequent the lower the player's Elo rating. This is the handicap mode implemented by Stockfish, but when combined with the previous options that simulate a player's thinking system, it truly approximates a "human avatar".
+If enabled, the engine not only simulates the thought process of a player of a certain level but also the mistakes he can make. Without an avatar file, or with one without a blunder profile, these mistakes depend only on the Elo (*UCI_Elo*): they become more frequent the lower the player's Elo rating. This is the handicap mode implemented by Stockfish, but when combined with the previous options that simulate a player's thinking system, it truly approximates a "human avatar".
+
+With an avatar file that has a blunder profile (see *Blunder profile of the avatar* under *Avatar File*), the mistakes are those of that player instead: their size depends on the phase of the game and on the Shashin zone of the position, as measured in his own games, and with *Handicapped Depth* the search gets the extra plies of the profile. So the avatar errs where and as much as the player, not as a generic player of his Elo. *UCI_LimitStrength* must be on too; with *Simulate human blunders* off the profile is not used and the avatar plays exactly as without it.
 
 #### Avatar File
 A file in .avt format with a player profile. You can edit this file containing the weights of Stockfish's classic evaluation terms, from 0 to 100, but with a private tool, we can generate these values to simulate a real player.
@@ -178,7 +180,19 @@ queen 9): opening from 40, middlegame from 10, endgame below 10. The zone comes 
 side to move: Petrosian up to 24, Tal above 75, Capablanca between. *Blunders(depth)* adds plies to the Handicapped
 Depth, since the strength then comes from these errors. The private tool calibrates the values on the errors of the
 player in his games. An avatar file without these lines plays exactly as before, and the versions of Alexander
-without the profile ignore the lines.
+without the profile ignore the lines. When it reads a profile, the engine writes
+`info string Avatar blunder profile loaded (used with Simulate human blunders)`.
+
+For example, the profile of a club player of 1858 Elo, calibrated on 127 classical games, who errs more than the
+engine of his Elo in the middlegame and when he is better in the opening (the other cells at 0, no extra plies):
+
+```
+Blunders(opening,Tal)=60
+Blunders(middlegame,Petrosian)=29
+Blunders(middlegame,Capablanca)=18
+Blunders(middlegame,Tal)=28
+Blunders(depth)=0
+```
 
 
 ### Sygyzy End Game table bases
