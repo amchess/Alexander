@@ -428,7 +428,7 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
     // position continues that game, that is the decided position is in its history (with a
     // fen and no moves only the position itself is known). Otherwise it is a new game or another
     // position to analyse, and learning resumes. The moves are learned (depth 0) after that
-    bool continuesDecidedGame = LD.is_enabled() && LD.is_decided_position(pos.key());
+    bool continuesDecidedGame = LD.is_enabled() && LD.is_decided_position(learning_key(pos));
 
     std::vector<PersistedLearningMove> playedMoves;
     // [SC:learning] end
@@ -445,7 +445,7 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
         {
             PersistedLearningMove persistedLearningMove;
 
-            persistedLearningMove.key                      = pos.key();
+            persistedLearningMove.key                      = learning_key(pos);
             persistedLearningMove.learningMove.depth       = 0;
             persistedLearningMove.learningMove.move        = m;
             persistedLearningMove.learningMove.score       = VALUE_NONE;
@@ -457,7 +457,7 @@ std::optional<PositionSetError> Engine::set_position(const std::string&         
         pos.do_move(m, states->back());
         //for classical
 
-        if (LD.is_enabled() && LD.is_decided_position(pos.key()))  // [SC:learning]
+        if (LD.is_enabled() && LD.is_decided_position(learning_key(pos)))  // [SC:learning]
             continuesDecidedGame = true;
     }
 

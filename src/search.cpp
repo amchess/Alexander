@@ -495,37 +495,58 @@ Search::Worker::Worker(SharedState&                    sharedState,
     tt(sharedState.tt),
     //for classical: no network and no accumulator caches
     shashinManager(std::make_unique<ShashinManager>()),
+    shashinManagerOpp(std::make_unique<ShashinManager>()),
     shConfig(sharedState.shashinConfig) {
+    shashinManagerOpp->setMirrored(true);  // [SC 43-dev-C]
     clear();
 }
 
 Search::Worker::~Worker() = default;
 ShashinManager& Worker::getShashinManager() { return *shashinManager; }
+ShashinManager& Worker::getShashinManagerOpp() { return *shashinManagerOpp; }  // [SC 43-dev-C]
 
 //for classical: no network to replicate
 void Search::Worker::start_searching() {
 
-    // [SC] Shashin roles. One thread analyses the root (static state: sacrifices, pawns
-    // near promotion, king danger, fortress, mobility) and follows the WDL zone of its own
+    // [SC] Shashin roles. One thread, the root analyst, follows the WDL zone of its own
     // search: the main thread when it is alone (hard positions, suite), otherwise the
-    // last helper, so that the main thread, which drives time management, keeps a search
-    // close to Stockfish 19. The other threads follow only the WDL zone of the root, as
-    // the helpers of ShashChess 41 (initDynamicRootShashinState in iterative_deepening).
-    // With the static flags on every thread, null move and futility of the whole pool
-    // were driven by the "hot" root flags, true in most game positions.
+    // last helper. The other threads follow only the WDL zone of the root, as the helpers
+    // of ShashChess 41 (initDynamicRootShashinState in iterative_deepening).
+    // [SC 43-dev-S] The static state of the root (sacrifices, pawns near promotion, king
+    // danger, fortress, mobility) goes to the root analyst and, when a pawn is on its 6th or
+    // 7th rank, to every other helper; the main thread, which drives time management, stays
+    // neutral and keeps a search close to Stockfish 19. Measured in ShashChess 43: on the 325
+    // with 4 threads the static state on every helper (43-dev-N) solved about 13 positions
+    // more, almost all with a pawn on its 6th or 7th rank; in games it cost depth (2-3 plies
+    // below Stockfish 19 at the same time from move 21 to 60, against 1-2 with the helpers
+    // neutral) and a few conversions. So the other helpers get it only in those positions, and
+    // elsewhere stay neutral as in 9.3. In earlier versions, with the static flags on every
+    // thread, null move and futility of the whole pool were driven by the "hot" root flags.
     // With "MCTS by Shashin" the helpers 1..MCTSThreads may run MCTS instead of alpha-beta
     // (and the main thread too, when MCTSThreads >= Threads): if the last helper is one
-    // of them, the main thread analyses the root.
-    usize rootAnalyst = threads.size() - 1;
-    if (bool(options["MCTS by Shashin"]) && rootAnalyst <= usize(int(options["MCTSThreads"])))
+    // of them, the main thread analyses the root. In that mode only the root analyst has
+    // the static state, as in 9.3, which is how the mode was tested.
+    usize      rootAnalyst   = threads.size() - 1;
+    const bool mctsByShashin = bool(options["MCTS by Shashin"]);
+    if (mctsByShashin && rootAnalyst <= usize(int(options["MCTSThreads"])))
         rootAnalyst = 0;
 
     shashinRootAnalysis = threadIdx == rootAnalyst;
 
-    if (shashinRootAnalysis)
+    // [SC 43-dev-S] Same test as ShashinManager::isPawnNearPromotion(), written here because
+    // that function's cache is refreshed only by setStaticState()
+    const bool rootPawnNearPromotion = (rootPos.pieces(WHITE, PAWN) & (Rank6BB | Rank7BB))
+                                    || (rootPos.pieces(BLACK, PAWN) & (Rank3BB | Rank2BB));
+    if (shashinRootAnalysis || (!is_mainthread() && !mctsByShashin && rootPawnNearPromotion))
+    {
         shashinManager->setStaticState(rootPos);
+        shashinManagerOpp->setStaticState(rootPos);  // [SC 43-dev-C]
+    }
     else
+    {
         shashinManager->setNeutralStaticState();
+        shashinManagerOpp->setNeutralStaticState();  // [SC 43-dev-C]
+    }
 
     // Non-main threads go directly to iterative_deepening()
     if (!is_mainthread())
@@ -563,7 +584,17 @@ void Search::Worker::start_searching() {
                 && rootPos.game_ply() / 2 < (int) options["Experience Book Max Moves"])
             {
                 Depth expBookMinDepth = (Depth) options["Experience Book Min Depth"];
-                std::vector<LearningMove*> learningMoves = LD.probe(rootPos.key());
+                std::vector<LearningMove*> learningMoves = LD.probe(learning_key(rootPos));
+                // [SC:learning] Only the moves playable here, before sorting: a move that is not
+                // legal (another position with the same key, or a corrupt entry) could be the
+                // best one, be picked and then discarded, and the book played nothing
+                learningMoves.erase(
+                  std::remove_if(learningMoves.begin(), learningMoves.end(),
+                                 [this](const LearningMove* lm) {
+                                     return std::find(rootMoves.begin(), rootMoves.end(), lm->move)
+                                         == rootMoves.end();
+                                 }),
+                  learningMoves.end());
                 if (!learningMoves.empty())
                 {
                     LD.sortLearningMoves(learningMoves);
@@ -676,7 +707,7 @@ void Search::Worker::start_searching() {
             if (bestThread->completedDepth > 4 && LD.is_enabled() && !LD.is_paused())
             {
                 PersistedLearningMove plm;
-                plm.key                = rootPos.key();
+                plm.key                = learning_key(rootPos);
                 plm.learningMove.depth = bestThread->completedDepth;
                 plm.learningMove.move  = bestThread->rootMoves[0].pv[0];
                 plm.learningMove.score = bestThread->rootMoves[0].score;
@@ -717,7 +748,7 @@ void Search::Worker::start_searching() {
 
                 if (!LD.is_readonly())
                     LD.persist(options);
-                LD.pause(rootPos.key());
+                LD.pause(learning_key(rootPos));
             }
         }
 
@@ -777,6 +808,8 @@ bool Search::Worker::iterative_deepening() {
     mctsRoot                = false;
 
     localShashinManager.initDynamicRootShashinState(rootPos, ss, shConfig, rootDepth);
+    shashinManagerOpp->initDynamicRootShashinState(rootPos, ss, shConfig,
+                                                   rootDepth);  // [SC 43-dev-C]
 
     const RootShashinState& rootShashinState = localShashinManager.getState();
     const auto&             dynamicDerived   = rootShashinState.dynamicDerived;
@@ -1077,6 +1110,8 @@ bool Search::Worker::iterative_deepening() {
             {
                 localShashinManager.updateRootShashinState(rootMoves[0].uciScore, rootPos,
                                                            rootDepth, rootDepth);
+                shashinManagerOpp->updateRootShashinState(rootMoves[0].uciScore, rootPos,
+                                                          rootDepth, rootDepth);  // [SC 43-dev-C]
                 lastShashinUpdatedDepth = rootDepth;
             }
 
@@ -1284,9 +1319,16 @@ Value Search::Worker::search(
     const bool     allNode  = !(PvNode || cutNode);
     const bool     seekMate = rootDepth >= 16 && std::abs(rootMoves[pvIdx].score) >= 2000;
 
-    auto&                   localShashinManager = *this->shashinManager;
-    const RootShashinState& rootShashinState    = localShashinManager.getState();
-    bool                    isFortressNode      = localShashinManager.isFortress(rootPos);
+    // [SC 43-dev-C] Shashin's styles belong to a side: at the nodes where the opponent of the
+    // side to move at the root is to move (odd plies, null moves included) the search uses the
+    // opponent view of the root, with the mirror image of the zone (Tal <-> Petrosian).
+#ifdef SC43C_OFF
+    auto& localShashinManager = *this->shashinManager;
+#else
+    auto& localShashinManager = (ss->ply & 1) ? *this->shashinManagerOpp : *this->shashinManager;
+#endif
+    const RootShashinState& rootShashinState = localShashinManager.getState();
+    bool                    isFortressNode   = localShashinManager.isFortress(rootPos);
 
     // Dive into quiescence search when the depth reaches zero
     if (depth <= 0)
@@ -1437,7 +1479,7 @@ Value Search::Worker::search(
         if (excludedMove || !LD.is_enabled() || !useLearning)
             return;
 
-        sibs = LD.probeByMaxDepthAndScore(posKey, learningMove);
+        sibs = LD.probeByMaxDepthAndScore(pos, learningMove);
 
         // The score was learned at the root of its search (ply 0), so it is stored as a TT
         // value: as for the TT, mate and TB distances are converted to this root, and dropped
@@ -1764,7 +1806,13 @@ Value Search::Worker::search(
         && !excludedMove && pos.non_pawn_material(us) && ss->ply >= nmpMinPly && beta >= -2000)
     {
         bool skipNullMove = false;
-        bool nodeHot = staticState.kingDanger || staticState.pawnsNearPromotion || isSacrificial;
+        // [SC 43-dev-R] The sacrifice flag alone no longer switches null move off. In game
+        // positions it was the main reason null move was skipped (in ShashChess 43, 29.6% of the
+        // null moves Stockfish would try, in the 130 nuggets), while on the 325 the gain of the
+        // root flags came from the pawns near promotion. Pawns near promotion and king danger still
+        // switch it off; the other uses of the sacrifice flag (LMR, small ProbCut, singular
+        // extensions) stay.
+        bool nodeHot = staticState.kingDanger || staticState.pawnsNearPromotion;
 
         if (nodeHot || (isAggressive && staticState.kingDanger && depth < 10))
             skipNullMove = true;
@@ -1936,7 +1984,7 @@ moves_loop:  // When in check, search starts here
         newDepth = depth - 1;
 
         int delta = beta - alpha;
-        int r     = reduction(improving, depth, moveCount, delta);
+        int r     = reduction(improving, depth, moveCount, delta, localShashinManager);
 
         // Increase reduction for ttPv nodes
         // (*Scaler) Larger values scale well.
@@ -2522,7 +2570,13 @@ template<NodeType nodeType>
 Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta) {
 
     static_assert(nodeType != Root);
+    // [SC 43-dev-C] Opponent view at odd plies, as in search()
+#ifdef SC43C_OFF
     const RootShashinState& rootShashinState = shashinManager->getState();
+#else
+    const RootShashinState& rootShashinState =
+      ((ss->ply & 1) ? shashinManagerOpp : shashinManager)->getState();
+#endif
     constexpr bool          PvNode           = nodeType == PV;
 
     assert(alpha >= -VALUE_INFINITE && alpha < beta && beta <= VALUE_INFINITE);
@@ -2600,7 +2654,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     if (useLearning && LD.is_enabled())
     {
         const LearningMove* learningMove = nullptr;
-        int                 siblings     = LD.probeByMaxDepthAndScore(posKey, learningMove);
+        int                 siblings     = LD.probeByMaxDepthAndScore(pos, learningMove);
         (void) siblings;
         if (learningMove)
         {
@@ -2753,15 +2807,17 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
                 // If static exchange evaluation is low enough, we can prune
                 if (!pos.see_ge(move, alpha - futilityBase))
                 {
+                    // [SC 43-dev-I] Fail-soft correctness: a SEE-pruned move is an upper bound;
+                    // it must never lower bestValue below a value already found in this node
+                    // (the old tactical assignment did, corrupting the returned bound and the TT).
+#ifdef SC43I_QS_ASSIGN
                     const bool useTacticalLogic = dynamicDerived.isHighTal
                                                || dynamicDerived.isTacticalReactive
                                                || (staticState.kingDanger && !isStrategical);
-
-                    // [SC fix] in modalità tattica non si accredita nulla alla mossa potata,
-                    // ma bestValue non deve mai scendere sotto un valore già ottenuto
                     if (useTacticalLogic)
                         bestValue = std::min(alpha, futilityBase);
                     else
+#endif
                         bestValue = std::max(bestValue, std::min(alpha, futilityBase));
                     continue;
                 }
@@ -2877,13 +2933,14 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     return bestValue;
 }
 
-int Search::Worker::reduction(bool i, Depth d, int mn, int delta) const {
+// [SC 43-dev-C] sm: the Shashin view of the side to move at the node (see search())
+int Search::Worker::reduction(bool i, Depth d, int mn, int delta, const ShashinManager& sm) const {
     int reductionScale = reductions[d] * reductions[mn];
-    if (shashinManager->isAggressive())
+    if (sm.isAggressive())
         reductionScale = (reductionScale * 98) / 100;
-    else if (shashinManager->isStrategical())
+    else if (sm.isStrategical())
         reductionScale = (reductionScale * 104) / 100;
-    else if (shashinManager->isPetrosian())
+    else if (sm.isPetrosian())
         reductionScale = (reductionScale * 99) / 100;
 
     if (rootDelta != 0)
@@ -3274,6 +3331,8 @@ void SearchManager::output_pv(Search::Worker&           worker,
             && !rootMoves[i].is_inexact())
         {
             worker.getShashinManager().updateRootShashinState(v, pos, d, worker.rootDepth);
+            worker.getShashinManagerOpp().updateRootShashinState(v, pos, d,
+                                                                 worker.rootDepth);  // [SC 43-dev-C]
             worker.lastShashinUpdatedDepth = d;
         }
         // [SC:shashin] end
