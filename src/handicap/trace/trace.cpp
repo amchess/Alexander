@@ -153,18 +153,6 @@ std::string piece_type_name(PieceType pt) {
     }
 }
 
-namespace {
-// Constants of the pawn evaluation
-constexpr ScoreForClassical Backward           = make_score(6, 19);
-constexpr ScoreForClassical Doubled            = make_score(11, 51);
-constexpr ScoreForClassical DoubledEarly       = make_score(17, 7);
-constexpr ScoreForClassical Isolated           = make_score(1, 20);
-constexpr ScoreForClassical WeakLever          = make_score(2, 57);
-constexpr ScoreForClassical WeakUnopposed      = make_score(15, 18);
-constexpr ScoreForClassical BlockedPawn[2]     = {make_score(-19, -8), make_score(-7, 3)};
-constexpr int               Connected[RANK_NB] = {0, 3, 7, 7, 15, 54, 86};
-}
-
 // Area (queen side / center / king side) of a square
 Area area_of(Square s) {
     File f = file_of(s);
@@ -176,7 +164,7 @@ Area area_of(Square s) {
 }
 
 // Detailed mobility counts [COLOR][AREA]
-int mobility_area_counts[COLOR_NB][AREA_NB] = {0};
+int mobility_area_counts[COLOR_NB][AREA_NB] = {};
 
 ScoreForClassical scores[TERM_NB][COLOR_NB];
 
