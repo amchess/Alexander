@@ -18,6 +18,7 @@
 #include "verdict.h"
 #include "../evaluate_handicap.h"
 #include "../../ontology/ontology.h"
+#include "quiescence.h"
 #include "../../pawns.h"
 #include "../../uci.h"
 #include "../../movegen.h"
@@ -182,23 +183,25 @@ using namespace Trace;
 
 namespace Eval {
 
-std::string trace_analysis(Position&          pos,
-                           Value              v_white,
-                           uint8_t            winProb,
-                           const std::string& shashinZone,
-                           const std::string& gamePhase,
-                           int                phase) {
+std::string trace_analysis(Position&               pos,
+                           Value                   v_white,
+                           uint8_t                 winProb,
+                           const std::string&      shashinZone,
+                           const std::string&      gamePhase,
+                           int                     phase,
+                           const QuiescenceReport& quiescence) {
     // [SC:trace] The technical modules are collected first; the Master's Verdict, composed from
     // the structured facts of the counterfactual analysis, is printed before them.
     std::stringstream tech;
     Pawns::Entry*     pawnEntry = Pawns::probe(pos);
 
-    if (pos.checkers())
-        tech << "*** " << (pos.side_to_move() == WHITE ? "White" : "Black")
-             << " is in check: static values below are indicative only. ***\n\n";
+    // [SC:quiescence] Only quiescent positions get here (see Eval::trace): no check, no tactic,
+    // no threat
     tech << generate_general_info(pos, v_white, winProb, shashinZone, gamePhase);
 
     tech << generate_main_table(pos);
+
+    tech << quiescence_details(quiescence, pos);  // [SC:quiescence]
 
     tech << analyze_material(pos, phase);
 
@@ -240,6 +243,7 @@ std::string trace_analysis(Position&          pos,
     std::stringstream ss;
     ss << "Reading guide: the MASTER'S VERDICT (plain language) comes first; all the technical\n"
           "parameters it is based on follow after the separator.\n\n";
+    ss << quiescence_summary(quiescence, pos) << "\n";  // [SC:quiescence] first: it qualifies the rest
     ss << compose_verdict(pos, facts, v_white, winProb, shashinZone, gamePhase, phase);
     // [SC:ontology] The static analysis in the words of the active chess school (if not base)
     ss << Ontology::verbalize(pos, phase);

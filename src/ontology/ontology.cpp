@@ -46,7 +46,7 @@ namespace Alexander {
 
 namespace Ontology {
 
-std::vector<Firing> traceLog;
+TraceLog traceLog;
 
 namespace {
 
@@ -133,6 +133,19 @@ void build_base_concepts(School& s) {
     for (auto& p : Params)
         if (Concept* c = s.find_concept(p.conceptId))
             c->params.push_back(p.name);
+
+    // Relations of the base ontology (besides is_a, the tree above)
+    s.relations = {
+      {RelationKind::Favours, "favours", "Space", "Mobility",
+       "With more space, {Side}'s pieces find more squares."},
+      {RelationKind::Favours, "favours", "Mobility", "Threats",
+       "{Side}'s active pieces turn into threats."},
+      {RelationKind::Opposes, "opposes", "Threats", "KingSafety",
+       "{Side}'s threats run into {Them}'s solid king position."},
+      {RelationKind::PartOf, "part_of", "PassedPawns", "PawnStructure", ""},
+    };
+    for (auto& r : s.relations)
+        r.builtin = true;
 }
 
 // ================================================================================================
@@ -215,8 +228,10 @@ class Parser {
         e = err;
         return err.empty() ? std::move(r) : nullptr;
     }
-    int firstFeature = -1;
-    Side firstSide   = Side::Us;
+    int                      firstFeature = -1;
+    Side                     firstSide    = Side::Us;
+    std::vector<int>         used;      // features used
+    std::vector<std::string> warnings;  // type checks: comparisons never or always true
 
    private:
     std::vector<Tok> toks;
@@ -279,8 +294,50 @@ class Parser {
           {"<", Expr::Lt},  {">", Expr::Gt},  {"=", Expr::Eq}};
         for (auto& [t, op] : ops)
             if (accept(t))
-                return bin(op, std::move(a), sum());
+            {
+                auto e = bin(op, std::move(a), sum());
+                if (err.empty())
+                    check_range(op, *e->kids[0], *e->kids[1]);
+                return e;
+            }
         return a;
+    }
+
+    static bool compare(Expr::Op op, int x, int y) {
+        switch (op)
+        {
+        case Expr::Lt :
+            return x < y;
+        case Expr::Le :
+            return x <= y;
+        case Expr::Gt :
+            return x > y;
+        case Expr::Ge :
+            return x >= y;
+        case Expr::Eq :
+            return x == y;
+        default :
+            return x != y;
+        }
+    }
+
+    // A feature compared with a constant: the range of its type tells if the comparison can be
+    // true at all (e.g. "bishop_pair(us) >= 2", a flag, is never true).
+    void check_range(Expr::Op op, const Expr& a, const Expr& b) {
+        const bool left = a.op == Expr::Feature && b.op == Expr::Num;
+        if (!left && !(b.op == Expr::Feature && a.op == Expr::Num))
+            return;
+        const Expr&        f  = left ? a : b;
+        const int          k  = left ? b.value : a.value;
+        const FeatureInfo& fi = features()[f.value];
+        int                yes = 0, all = 0;
+        for (int v = fi.lo; v <= fi.hi; ++v, ++all)
+            yes += left ? compare(op, v, k) : compare(op, k, v);
+        if (yes == 0 || yes == all)
+            warnings.push_back(std::string(fi.name) + " is a " + type_name(fi.type) + " in ["
+                               + std::to_string(fi.lo) + ".." + std::to_string(fi.hi)
+                               + "]: the comparison with " + std::to_string(k) + " is "
+                               + (yes ? "always" : "never") + " true");
     }
     std::unique_ptr<Expr> sum() {
         auto a = product();
@@ -374,6 +431,7 @@ class Parser {
         }
         auto e   = node(Expr::Feature);
         e->value = id;
+        used.push_back(id);
         if (accept("("))
         {
             const std::string s = peek().text;
@@ -398,19 +456,39 @@ class Parser {
     }
 };
 
-// Compiles an expression; 'first' receives the first sided feature it uses (or -1)
-std::unique_ptr<Expr>
-compile(const std::string& text, std::string& err, int* first = nullptr, Side* firstSide = nullptr) {
+// Compiles an expression; 'info' receives the features it uses, the first sided one (for
+// {where}) and the warnings of the type checks
+struct CompileInfo {
+    int                      first     = -1;
+    Side                     firstSide = Side::Us;
+    std::vector<int>         used;
+    std::vector<std::string> warnings;
+};
+
+std::unique_ptr<Expr> compile(const std::string& text, std::string& err, CompileInfo* info = nullptr) {
     std::vector<Tok> t = lex(text, err);
     if (!err.empty())
         return nullptr;
     Parser p(std::move(t));
     auto   e = p.parse(err);
-    if (first)
-        *first = p.firstFeature;
-    if (firstSide)
-        *firstSide = p.firstSide;
+    if (info)
+    {
+        info->first     = p.firstFeature;
+        info->firstSide = p.firstSide;
+        info->used      = p.used;
+        info->warnings  = p.warnings;
+    }
     return e;
+}
+
+// "a" / "(a) and (b)"
+std::string join(const std::vector<std::string>& v, const char* op) {
+    if (v.size() == 1)
+        return v[0];
+    std::string t;
+    for (const auto& x : v)
+        t += (t.empty() ? "(" : std::string(") ") + op + " (") + x;
+    return t + ")";
 }
 
 // ================================================================================================
@@ -646,6 +724,39 @@ struct Loader {
         return true;
     }
 
+    static std::string canonical(const std::string& k) { return k == "favors" ? "favours" : k; }
+
+    // A relation from a concept: "<To> [\"say\"]". Endpoints are checked by finalize().
+    void add_relation(const std::string& file, int line, const std::string& from,
+                      const std::string& kindWord, const std::string& rest) {
+        std::string kind = canonical(kindWord), to, say;
+        size_t      q    = rest.find('"');
+        to               = trim(q == std::string::npos ? rest : rest.substr(0, q));
+        if (q != std::string::npos)
+            say = unquote(rest.substr(q));
+        if (kind.empty() || to.empty() || to.find(' ') != std::string::npos)
+            return warn(file, line, "relation needs '<kind> <concept> [\"say\"]'");
+        if (kind == "is_a" || kind == "parent")
+            return warn(file, line, "is_a is the 'parent' of the concept");
+        Relation r;
+        r.kind = kind == "requires" ? RelationKind::Requires
+               : kind == "part_of"  ? RelationKind::PartOf
+               : kind == "favours"  ? RelationKind::Favours
+               : kind == "opposes"  ? RelationKind::Opposes
+                                    : RelationKind::Other;
+        r.name = kind;
+        r.from = from;
+        r.to   = to;
+        r.say  = say;
+        for (auto& x : s.relations)
+            if (x.from == r.from && x.to == r.to && x.name == r.name)
+            {
+                x.say = r.say;  // redefined by a school: only the verbal form changes
+                return;
+            }
+        s.relations.push_back(r);
+    }
+
     // "key value" / "key = value"
     static void split(const std::string& line, std::string& key, std::string& rest) {
         size_t k = line.find_first_of(" \t=");
@@ -698,42 +809,42 @@ struct Loader {
         std::unique_ptr<Principle> pr;
         std::vector<std::string>   whens;
         int                        blockLine = 0;
+        bool                       holdsSeen = false;
 
         auto finish_principle = [&]() {
             if (!pr)
                 return;
             std::string err;
-            if (!whens.empty())
-            {
-                std::string t;
-                for (auto& w : whens)
-                    t += (t.empty() ? "(" : " and (") + w + ")";
-                pr->whenText = whens.size() == 1 ? whens[0] : t;
-                int  ff = -1;
-                Side fs = Side::Us;
-                pr->when = compile(pr->whenText, err, &ff, &fs);
-                if (pr->whereFeature < 0 && ff >= 0)
+            // compiles one part of the principle; 'where' may come from 'when', then 'scale'
+            auto part = [&](const std::string& text, const char* what, bool where,
+                            std::unique_ptr<Expr>& out) {
+                CompileInfo ci;
+                if (!(out = compile(text, err, &ci)))
                 {
-                    pr->whereFeature = ff;
-                    pr->whereSide    = fs;
+                    warn(file, blockLine, "principle " + pr->id + ", " + what + ": " + err);
+                    return false;
                 }
-                if (err.size())
-                    return warn(file, blockLine, "principle " + pr->id + ", when: " + err),
-                           pr.reset();
-            }
-            if (!pr->scaleText.empty())
-            {
-                int  ff = -1;
-                Side fs = Side::Us;
-                if (!(pr->scale = compile(pr->scaleText, err, &ff, &fs)))
-                    return warn(file, blockLine, "principle " + pr->id + ", scale: " + err),
-                           pr.reset();
-                if (pr->whereFeature < 0 && ff >= 0)  // {where}: 'when' first, then 'scale'
+                for (const auto& w : ci.warnings)
+                    warn(file, blockLine, "principle " + pr->id + ", " + what + ": " + w);
+                pr->used.insert(pr->used.end(), ci.used.begin(), ci.used.end());
+                if (where && pr->whereFeature < 0 && ci.first >= 0)
                 {
-                    pr->whereFeature = ff;
-                    pr->whereSide    = fs;
+                    pr->whereFeature = ci.first;
+                    pr->whereSide    = ci.firstSide;
                 }
+                return true;
+            };
+            if (!whens.empty() && !part(pr->whenText = join(whens, "and"), "when", true, pr->when))
+                return pr.reset();
+            if (!pr->exceptText.empty())
+            {
+                std::string t = join(pr->exceptText, "or");
+                pr->exceptText = {t};
+                if (!part(t, "except", false, pr->except))
+                    return pr.reset();
             }
+            if (!pr->scaleText.empty() && !part(pr->scaleText, "scale", true, pr->scale))
+                return pr.reset();
             if (!s.find_concept(pr->conceptId))
                 return warn(file, blockLine,
                             "principle " + pr->id + ": unknown concept '" + pr->conceptId + "'"),
@@ -745,6 +856,24 @@ struct Loader {
                 *it = std::move(pr);  // a school redefines a principle of its parent
             else
                 s.principles.push_back(std::move(pr));
+        };
+
+        // compiles the 'holds' of the concept block that ends
+        auto finish_concept = [&]() {
+            if (!cur || !holdsSeen)
+                return;
+            cur->holds.reset();
+            if (cur->holdsText.empty())
+                return;
+            std::string err;
+            CompileInfo ci;
+            auto        e = compile(join(cur->holdsText, "and"), err, &ci);
+            if (!e)
+                return warn(file, blockLine, "concept " + cur->id + ", holds: " + err),
+                       cur->holdsText.clear();
+            for (const auto& w : ci.warnings)
+                warn(file, blockLine, "concept " + cur->id + ", holds: " + w);
+            cur->holds = std::shared_ptr<const Expr>(std::move(e));
         };
 
         for (size_t i = 0; i < lines.size(); ++i)
@@ -762,6 +891,8 @@ struct Loader {
             {
                 if (mode == PRINCIPLE)
                     finish_principle();
+                else if (mode == CONCEPT)
+                    finish_concept();
                 mode = TOP;
                 cur  = nullptr;
                 continue;
@@ -777,6 +908,23 @@ struct Loader {
                     cur->say = unquote(rest);
                 else if (key == "weight")
                     apply_weight(file, ln, cur->id, rest);
+                else if (key == "holds")
+                {
+                    if (!holdsSeen)  // a new block replaces the condition of the parent school
+                        cur->holdsText.clear();
+                    holdsSeen = true;
+                    if (rest != "none")
+                        cur->holdsText.push_back(rest);
+                }
+                else if (key == "requires" || key == "part_of" || key == "favours"
+                         || key == "favors" || key == "opposes")
+                    add_relation(file, ln, cur->id, key, rest);
+                else if (key == "relation")
+                {
+                    std::string kind, target;
+                    split(rest, kind, target);
+                    add_relation(file, ln, cur->id, kind, target);
+                }
                 else if (key == "parent")
                 {
                     if (cur->builtin)
@@ -830,6 +978,21 @@ struct Loader {
                         pr->eg = cp[1] ? cp_to_internal(v[1]) : v[1];
                     }
                 }
+                else if (key == "except")
+                    pr->exceptText.push_back(rest);
+                else if (key == "priority")
+                    pr->priority = std::atoi(rest.c_str());
+                else if (key == "group")
+                    pr->group = rest;
+                else if (key == "overrides" || key == "requires")
+                {
+                    std::string t;
+                    for (char c : rest)
+                        t += c == ',' ? ' ' : c;
+                    std::istringstream is(t);
+                    for (std::string id; is >> id;)
+                        (key == "overrides" ? pr->overrides : pr->requires_).push_back(id);
+                }
                 else if (key == "say")
                     pr->say = unquote(rest);
                 else if (key == "source")
@@ -860,6 +1023,44 @@ struct Loader {
                 else
                     apply_param(file, ln, rest.substr(0, eq), rest.substr(eq + 1));
             }
+            else if (key == "relation" || key == "unrelate")
+            {
+                // relation <From> <kind> <To> ["say"]   /   unrelate <From> <kind> <To>
+                std::string src, more, kind, target;
+                split(rest, src, more);
+                split(more, kind, target);
+                if (key == "relation")
+                    add_relation(file, ln, src, kind, target);
+                else
+                {
+                    std::istringstream is(target);
+                    std::string        to;
+                    is >> to;
+                    // A school extends the base ontology, it never removes its knowledge
+                    bool base = std::any_of(s.relations.begin(), s.relations.end(),
+                                            [&](const Relation& r) {
+                                                return r.builtin && r.from == src && r.to == to
+                                                    && r.name == canonical(kind);
+                                            });
+                    if (base)
+                    {
+                        warn(file, ln,
+                             "unrelate: " + src + " " + kind + " " + to
+                               + " belongs to the base ontology, which a school extends but "
+                                 "cannot reduce");
+                        continue;
+                    }
+                    auto n = s.relations.size();
+                    s.relations.erase(std::remove_if(s.relations.begin(), s.relations.end(),
+                                                     [&](const Relation& r) {
+                                                         return r.from == src && r.to == to
+                                                             && r.name == canonical(kind);
+                                                     }),
+                                      s.relations.end());
+                    if (n == s.relations.size())
+                        warn(file, ln, "unrelate: no relation " + src + " " + kind + " " + to);
+                }
+            }
             else if (key == "disable")
             {
                 auto it = std::remove_if(s.principles.begin(), s.principles.end(),
@@ -877,7 +1078,9 @@ struct Loader {
                     id     = trim(rest.substr(0, k));
                     parent = trim(rest.substr(k + 8));
                 }
-                mode = CONCEPT;
+                mode      = CONCEPT;
+                holdsSeen = false;
+                blockLine = ln;
                 if (!(cur = s.find_concept(id)))
                 {
                     if (parent.empty())
@@ -926,6 +1129,150 @@ void path_weight(const School& s, const std::string& id, int w[2], const char* s
         if (!skip || c->id != skip)
             for (int p = 0; p < 2; ++p)
                 w[p] = w[p] * c->weight[p] / 100;
+}
+
+// Concepts required by a concept and its ancestors, through 'requires' (transitively)
+void required_concepts(const School& s, int start, std::vector<int>& out) {
+    std::vector<int>  stack, seen(s.concepts.size(), 0);
+    for (int k = start; k >= 0; k = s.concept_index(s.concepts[k].parent))
+        stack.push_back(k);
+    while (!stack.empty())
+    {
+        int k = stack.back();
+        stack.pop_back();
+        for (const auto& r : s.relations)
+            if (r.kind == RelationKind::Requires && r.from == s.concepts[k].id)
+            {
+                int t = s.concept_index(r.to);
+                if (t >= 0 && !seen[t])
+                {
+                    seen[t] = 1;
+                    out.push_back(t);
+                    stack.push_back(t);
+                }
+            }
+    }
+}
+
+// Resolves the references of the school (relations, requirements, overrides, groups) and computes
+// the evaluation order of the principles: what a principle depends on is evaluated before it.
+void finalize(School& s) {
+    // Relations: both ends must be concepts
+    s.relations.erase(std::remove_if(s.relations.begin(), s.relations.end(),
+                                     [&](const Relation& r) {
+                                         bool ok = s.find_concept(r.from) && s.find_concept(r.to);
+                                         if (!ok)
+                                             info("relation " + r.from + " " + r.name + " " + r.to
+                                                  + ": unknown concept, ignored");
+                                         return !ok;
+                                     }),
+                      s.relations.end());
+
+    const int n = int(s.principles.size());
+    for (auto& up : s.principles)
+    {
+        Principle& p = *up;
+        p.needConcepts.clear();
+        p.needPrinciples.clear();
+        p.overriddenBy.clear();
+        p.about.clear();
+    }
+    auto need_concept = [&](Principle& p, int k) {
+        if (!s.concepts[k].holds)
+            return info("principle " + p.id + " requires " + s.concepts[k].id
+                        + ", a concept without 'holds': requirement ignored");
+        if (std::find(p.needConcepts.begin(), p.needConcepts.end(), k) == p.needConcepts.end())
+            p.needConcepts.push_back(k);
+    };
+    for (int i = 0; i < n; ++i)
+    {
+        Principle&       p = *s.principles[i];
+        std::vector<int> req;
+        required_concepts(s, s.concept_index(p.conceptId), req);
+        for (int k : req)
+            need_concept(p, k);
+        for (const auto& id : p.requires_)
+        {
+            int k = s.concept_index(id), q = s.principle_index(id);
+            if (k >= 0)
+            {
+                std::vector<int> more{k};
+                required_concepts(s, k, more);
+                for (int x : more)
+                    need_concept(p, x);
+            }
+            else if (q >= 0 && q != i)
+                p.needPrinciples.push_back(q);
+            else
+                info("principle " + p.id + " requires '" + id + "': unknown, ignored");
+        }
+        for (const auto& id : p.overrides)
+        {
+            int q = s.principle_index(id);
+            if (q >= 0 && q != i)
+                s.principles[q]->overriddenBy.push_back(i);
+            else
+                info("principle " + p.id + " overrides '" + id + "': unknown, ignored");
+        }
+        for (int f : p.used)
+        {
+            int k = s.concept_index(features()[f].conceptId);
+            if (k >= 0 && std::find(p.about.begin(), p.about.end(), k) == p.about.end())
+                p.about.push_back(k);
+        }
+    }
+    // Groups: the stronger alternative (higher priority, then the one defined first) prevails
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+        {
+            const Principle &a = *s.principles[i], &b = *s.principles[j];
+            if (i != j && !a.group.empty() && a.group == b.group
+                && (a.priority > b.priority || (a.priority == b.priority && i < j)))
+                s.principles[j]->overriddenBy.push_back(i);
+        }
+    for (auto& up : s.principles)
+    {
+        auto& v = up->overriddenBy;
+        std::sort(v.begin(), v.end());
+        v.erase(std::unique(v.begin(), v.end()), v.end());
+    }
+
+    // Evaluation order (topological, stable): requirements and overriding principles first
+    std::vector<int> indeg(n, 0);
+    for (int i = 0; i < n; ++i)
+        indeg[i] = int(s.principles[i]->needPrinciples.size() + s.principles[i]->overriddenBy.size());
+    std::vector<int> done(n, 0);
+    s.order.clear();
+    for (bool progress = true; progress;)
+    {
+        progress = false;
+        for (int i = 0; i < n; ++i)
+            if (!done[i] && indeg[i] == 0)
+            {
+                done[i] = 1;
+                s.order.push_back(i);
+                progress = true;
+                for (int j = 0; j < n; ++j)
+                {
+                    const Principle& q = *s.principles[j];
+                    indeg[j] -= int(std::count(q.needPrinciples.begin(), q.needPrinciples.end(), i)
+                                    + std::count(q.overriddenBy.begin(), q.overriddenBy.end(), i));
+                }
+                break;  // restart: keeps the order of definition among the ready ones
+            }
+    }
+    if (int(s.order.size()) < n)
+    {
+        std::string ids;
+        for (int i = 0; i < n; ++i)
+            if (!done[i])
+                ids += " " + s.principles[i]->id;
+        info("cycle of requires/overrides/groups, these principles are excluded:" + ids);
+    }
+
+    s.evaluated = !s.order.empty();
+    for (const auto& c : s.concepts)
+        s.evaluated |= bool(c.holds);
 }
 
 void install(School* s) {
@@ -1057,16 +1404,43 @@ Concept* School::find_concept(const std::string& id) {
     return nullptr;
 }
 
+int School::concept_index(const std::string& id) const {
+    for (size_t i = 0; i < concepts.size(); ++i)
+        if (concepts[i].id == id)
+            return int(i);
+    return -1;
+}
+
+int School::principle_index(const std::string& id) const {
+    for (size_t i = 0; i < principles.size(); ++i)
+        if (principles[i]->id == id)
+            return int(i);
+    return -1;
+}
+
+bool School::descends(int k, int ancestor) const {
+    for (; k >= 0; k = concept_index(concepts[k].parent))
+        if (k == ancestor)
+            return true;
+    return false;
+}
+
+const char* relation_name(RelationKind k) {
+    static const char* names[] = {"is_a", "part_of", "requires", "favours", "opposes", "relation"};
+    return names[int(k)];
+}
+
 void init() {
     if (Params.empty())
         Eval::register_parameters();
     build_base_concepts(BaseSchool);
+    finalize(BaseSchool);
     install(&BaseSchool);
 }
 
 const School& active() { return *Active.load(std::memory_order_acquire); }
 
-bool has_principles() { return !Active.load(std::memory_order_relaxed)->principles.empty(); }
+bool has_principles() { return Active.load(std::memory_order_relaxed)->evaluated; }
 
 void load_school(const std::string& spec) {
     for (const auto& p : Params)
@@ -1091,39 +1465,105 @@ void load_school(const std::string& spec) {
     }
     if (s->name.empty())
         s->name = s->chain.back();
+    finalize(*s);
     install(s.get());
     info("'" + s->name + "' loaded (" + std::to_string(s->principles.size()) + " principles, "
          + std::to_string(s->paramSets.size()) + " parameter values, "
          + std::to_string(s->chain.size()) + " file(s))");
+    // The school is the base ontology plus its additions and specialisations: say so
+    int added = 0, addedRel = 0, weights = 0, voices = 0, params = 0;
+    for (const auto& c : s->concepts)
+    {
+        const Concept* b = BaseSchool.find_concept(c.id);
+        added += !b;
+        weights += b && (c.weight[0] != b->weight[0] || c.weight[1] != b->weight[1]);
+        voices += b && c.say != b->say;
+    }
+    for (const auto& r : s->relations)
+        addedRel += !r.builtin;
+    for (const auto& p : Params)
+        params += p.changed();
+    info("extends the base ontology: all its " + std::to_string(BaseSchool.concepts.size())
+         + " concepts, " + std::to_string(BaseSchool.relations.size()) + " relations and "
+         + std::to_string(Params.size()) + " parameters kept; added " + std::to_string(added)
+         + " concepts, " + std::to_string(addedRel) + " relations, "
+         + std::to_string(s->principles.size()) + " principles; specialised "
+         + std::to_string(weights) + " weights, " + std::to_string(params) + " parameters, "
+         + std::to_string(voices) + " verbal forms");
     Schools.push_back(std::move(s));
 }
 
 void evaluate_principles(const EvalContext& ctx, ScoreForClassical out[COLOR_NB], bool log) {
-    const School& s = active();
-    FeatureCache  fc(ctx);
+    const School&                    s = active();
+    FeatureCache                     fc(ctx);
+    thread_local std::vector<int8_t> holds;  // per concept: -1 not computed yet
+    thread_local std::vector<int8_t> fired;  // per principle: applied
     for (Color c : {WHITE, BLACK})
     {
+        holds.assign(s.concepts.size(), -1);
+        fired.assign(s.principles.size(), 0);
+        auto concept_holds = [&](int k) {
+            if (holds[k] < 0)
+                holds[k] = s.concepts[k].holds ? eval(*s.concepts[k].holds, fc, c) != 0 : 1;
+            return holds[k] != 0;
+        };
         int mg = 0, eg = 0;
-        for (const auto& up : s.principles)
+        for (int i : s.order)
         {
-            const Principle& p = *up;
+            const Principle& p = *s.principles[i];
             if (p.when && !eval(*p.when, fc, c))
-                continue;
-            const int k = p.scale ? eval(*p.scale, fc, c) : 1;
-            if (!k)
-                continue;
-            const int pmg = p.mg * k * p.wmg / 100, peg = p.eg * k * p.weg / 100;
-            mg += pmg;
-            eg += peg;
+                continue;  // not relevant here: not even recorded
+            Firing::Status     st = Firing::Applied;
+            const std::string* by = nullptr;
+            for (int k : p.needConcepts)
+                if (!concept_holds(k))
+                {
+                    st = Firing::Blocked, by = &s.concepts[k].id;
+                    break;
+                }
+            if (st == Firing::Applied)
+                for (int q : p.needPrinciples)
+                    if (!fired[q])
+                    {
+                        st = Firing::Blocked, by = &s.principles[q]->id;
+                        break;
+                    }
+            if (st == Firing::Applied && p.except && eval(*p.except, fc, c))
+                st = Firing::Excepted;
+            if (st == Firing::Applied)
+                for (int o : p.overriddenBy)
+                    if (fired[o])
+                    {
+                        st = Firing::Overridden, by = &s.principles[o]->id;
+                        break;
+                    }
+            int k = 0, pmg = 0, peg = 0;
+            if (st == Firing::Applied)
+            {
+                k = p.scale ? eval(*p.scale, fc, c) : 1;
+                if (!k)
+                    continue;
+                fired[i] = 1;
+                pmg      = p.mg * k * p.wmg / 100;
+                peg      = p.eg * k * p.weg / 100;
+                mg += pmg;
+                eg += peg;
+            }
             if (log)
             {
                 Bitboard w = 0;
                 if (p.whereFeature >= 0)
                     features()[p.whereFeature].fn(ctx, resolve(p.whereSide, c), &w);
-                traceLog.push_back({&p, c, pmg, peg, k, w});
+                traceLog.firings.push_back({&p, c, st, pmg, peg, k, w, by ? *by : std::string()});
             }
         }
         out[c] = make_score(mg, eg);
+        if (log)
+        {
+            traceLog.holds[c].resize(s.concepts.size());
+            for (size_t k = 0; k < s.concepts.size(); ++k)
+                traceLog.holds[c][k] = s.concepts[k].holds ? int8_t(concept_holds(int(k))) : -1;
+        }
     }
 }
 
@@ -1145,10 +1585,16 @@ void dump(std::ostream& os) {
         os << "# layer " << i + 1 << ": " << s.chain[i] << "\n";
     os << "verbal_threshold " << s.verbalThreshold << "\n\n";
 
-    // Concepts in tree order
+    // Concepts in tree order, each with its relations, parameters and indicators
     std::function<void(const std::string&, int)> walk = [&](const std::string& id, int depth) {
         const Concept* c = s.find_concept(id);
         os << "# " << std::string(depth * 2, ' ') << (depth ? "+- " : "") << c->id << "\n";
+        std::string ind;
+        for (const auto& f : features())
+            if (c->id == f.conceptId)
+                ind += std::string(ind.empty() ? "" : ", ") + f.name;
+        if (!ind.empty())
+            os << "# indicators: " << ind << "\n";
         os << "concept " << c->id;
         if (!c->parent.empty())
             os << " parent " << c->parent;
@@ -1158,6 +1604,17 @@ void dump(std::ostream& os) {
         if (!c->say.empty())
             os << "  say " << quote(c->say) << "\n";
         os << "  weight " << c->weight[0] << " " << c->weight[1] << "\n";
+        for (const auto& h : c->holdsText)
+            os << "  holds " << h << "\n";
+        for (const auto& r : s.relations)
+            if (r.from == c->id)
+            {
+                os << "  " << (r.kind == RelationKind::Other ? "relation " + r.name : r.name) << " "
+                   << r.to;
+                if (!r.say.empty())
+                    os << " " << quote(r.say);
+                os << "\n";
+            }
         os << "end\n";
         for (const auto& pn : c->params)
         {
@@ -1191,44 +1648,92 @@ void dump(std::ostream& os) {
     };
     walk("Evaluation", 0);
 
-    os << "# ---- Principles ----\n";
+    os << "# ---- Principles (in evaluation order) ----\n";
     if (s.principles.empty())
         os << "# (the base ontology has no principles: they are added by the schools)\n";
-    for (const auto& p : s.principles)
+    for (int i : s.order)
     {
-        os << "principle " << p->id << "\n  name " << quote(p->name) << "\n  concept " << p->conceptId
+        const Principle& p = *s.principles[i];
+        std::string      about;
+        for (int k : p.about)
+            about += std::string(about.empty() ? "" : ", ") + s.concepts[k].id;
+        if (!about.empty())
+            os << "# about: " << about << "\n";
+        os << "principle " << p.id << "\n  name " << quote(p.name) << "\n  concept " << p.conceptId
            << "\n";
-        if (!p->whenText.empty())
-            os << "  when " << p->whenText << "\n";
-        if (!p->scaleText.empty())
-            os << "  scale " << p->scaleText << "\n";
-        if (!p->whereText.empty())
-            os << "  where " << p->whereText << "\n";
-        os << "  score " << p->mg << " " << p->eg << "\n";
-        if (!p->say.empty())
-            os << "  say " << quote(p->say) << "\n";
-        if (!p->source.empty())
-            os << "  source " << quote(p->source) << "\n";
+        if (!p.whenText.empty())
+            os << "  when " << p.whenText << "\n";
+        for (const auto& e : p.exceptText)
+            os << "  except " << e << "\n";
+        for (const auto& r : p.requires_)
+            os << "  requires " << r << "\n";
+        for (const auto& o : p.overrides)
+            os << "  overrides " << o << "\n";
+        if (!p.group.empty())
+            os << "  group " << p.group << "\n";
+        if (p.priority)
+            os << "  priority " << p.priority << "\n";
+        if (!p.scaleText.empty())
+            os << "  scale " << p.scaleText << "\n";
+        if (!p.whereText.empty())
+            os << "  where " << p.whereText << "\n";
+        os << "  score " << p.mg << " " << p.eg << "\n";
+        if (!p.say.empty())
+            os << "  say " << quote(p.say) << "\n";
+        if (!p.source.empty())
+            os << "  source " << quote(p.source) << "\n";
         os << "end\n\n";
     }
 
-    os << "# ---- Feature vocabulary (words usable in 'when', 'scale', 'where') ----\n"
+    os << "# ---- Feature vocabulary (words usable in 'holds', 'when', 'except', 'scale', 'where') ----\n"
        << "# side argument: us (default), them, white, black. Operators: + - * / % < <= > >= ==\n"
-       << "# != and or not, min(a,b) max(a,b) abs(a) clamp(x,lo,hi) if(c,a,b)\n";
+       << "# != and or not, min(a,b) max(a,b) abs(a) clamp(x,lo,hi) if(c,a,b)\n"
+       << "#   name                           type [range]          concept        meaning\n";
     for (const auto& f : features())
+    {
+        std::string range = std::string(type_name(f.type)) + " [" + std::to_string(f.lo) + ".."
+                          + std::to_string(f.hi) + "]";
         os << "#   " << std::left << std::setw(31)
-           << (std::string(f.name) + (f.sided ? "(side)" : "")) << f.doc << "\n";
+           << (std::string(f.name) + (f.sided ? "(side)" : "")) << std::setw(22) << range
+           << std::setw(15) << f.conceptId << f.doc << "\n";
+    }
 }
 
 // ================================================================================================
 // Verbal form (trace)
 // ================================================================================================
+namespace {
+
+// State of a concept for a side in the traced position: 1 realised, 0 not, -1 unknown.
+// With 'holds' it is its condition; otherwise the term of the evaluation, if it favours the side.
+int concept_state(const School& s, int k, Color c, const Position& pos, int phase) {
+    const Concept& cn = s.concepts[k];
+    if (k < int(traceLog.holds[c].size()) && traceLog.holds[c][k] >= 0)
+        return traceLog.holds[c][k];
+    if (cn.term < 0)
+        return -1;
+    ScoreForClassical net = Trace::scores[cn.term][WHITE] - Trace::scores[cn.term][BLACK];
+    int v = UCIEngine::to_cp(Trace::Helpers::interpolate(net, phase), pos);
+    if (std::abs(v) < s.verbalThreshold)
+        return 0;
+    return (v > 0) == (c == WHITE);
+}
+
+std::string fill_side(std::string t, Color c) {
+    t = replace_all(t, "{Side}", side_name(c));
+    t = replace_all(t, "{side}", side_name(c));
+    t = replace_all(t, "{Them}", side_name(~c));
+    return replace_all(t, "{them}", side_name(~c));
+}
+
+}  // namespace
+
 std::string verbalize(const Position& pos, int phase) {
     const School& s = active();
     if (s.isBase)
         return "";
     std::stringstream ss;
-    auto cp   = [&](int mg, int eg) {
+    auto cp = [&](int mg, int eg) {
         return UCIEngine::to_cp(Trace::Helpers::interpolate(make_score(mg, eg), phase), pos);
     };
     const Color us = pos.side_to_move();
@@ -1255,7 +1760,7 @@ std::string verbalize(const Position& pos, int phase) {
         ss << ".\n\n";
     }
 
-    // Reading of the base concepts in the words of the school
+    // Reading of the concepts of the evaluation in the words of the school
     struct Line {
         int         cp;
         std::string text;
@@ -1279,6 +1784,23 @@ std::string verbalize(const Position& pos, int phase) {
         t = replace_all(t, "{name}", c.name);
         reading.push_back({std::abs(v), t});
     }
+    // Concepts of the school that are realised (with 'holds' and a verbal form)
+    for (size_t k = 0; k < s.concepts.size(); ++k)
+    {
+        const Concept& c = s.concepts[k];
+        if (!c.holds || c.say.empty() || c.term >= 0)
+            continue;
+        for (Color side : {WHITE, BLACK})
+            if (concept_state(s, int(k), side, pos, phase) == 1)
+            {
+                std::string t = fill_side(c.say, side);
+                t = replace_all(t, "{Leader}", side_name(side));
+                t = replace_all(t, "{Trailer}", side_name(~side));
+                t = replace_all(t, "{name}", c.name);
+                t = replace_all(t, " ({value} cp)", "");
+                reading.push_back({0, t});
+            }
+    }
     std::stable_sort(reading.begin(), reading.end(),
                      [](const Line& a, const Line& b) { return a.cp > b.cp; });
     ss << "HOW THE SCHOOL READS THE POSITION:\n";
@@ -1289,24 +1811,20 @@ std::string verbalize(const Position& pos, int phase) {
     ss << "\n";
 
     // Principles that apply
-    std::vector<const Firing*> fired;
-    for (const auto& f : traceLog)
-        fired.push_back(&f);
-    std::stable_sort(fired.begin(), fired.end(), [&](const Firing* a, const Firing* b) {
+    std::vector<const Firing*> applied, other;
+    for (const auto& f : traceLog.firings)
+        (f.status == Firing::Applied ? applied : other).push_back(&f);
+    std::stable_sort(applied.begin(), applied.end(), [&](const Firing* a, const Firing* b) {
         return std::abs(cp(a->mg, a->eg)) > std::abs(cp(b->mg, b->eg));
     });
     ss << "PRINCIPLES OF THE SCHOOL THAT APPLY:\n";
-    if (fired.empty())
+    if (applied.empty())
         ss << "  None of the " << s.principles.size() << " principles applies here.\n";
     int total[COLOR_NB] = {0, 0};
-    for (const Firing* f : fired)
+    for (const Firing* f : applied)
     {
         const int   v = cp(f->mg, f->eg);
-        std::string t = f->p->say.empty() ? f->p->name : f->p->say;
-        t = replace_all(t, "{Side}", side_name(f->c));
-        t = replace_all(t, "{side}", side_name(f->c));
-        t = replace_all(t, "{Them}", side_name(~f->c));
-        t = replace_all(t, "{them}", side_name(~f->c));
+        std::string t = fill_side(f->p->say.empty() ? f->p->name : f->p->say, f->c);
         t = replace_all(t, "{value}", std::to_string(v));
         t = replace_all(t, "{scale}", std::to_string(f->scale));
         t = replace_all(t, "{where}", f->where ? squares(f->where) : std::string("-"));
@@ -1317,14 +1835,72 @@ std::string verbalize(const Position& pos, int phase) {
         if (!f->p->source.empty())
             ss << "      (" << f->p->source << ")\n";
     }
+
+    // Principles that are relevant but do not apply: the reasoning of the school
+    if (!other.empty())
+    {
+        ss << "\nEXCEPTIONS, PRIORITIES AND REQUIREMENTS:\n";
+        for (const Firing* f : other)
+        {
+            auto name = [&](const std::string& id) {
+                const Concept* c = s.find_concept(id);
+                if (c)
+                    return c->name;
+                int q = s.principle_index(id);
+                return q >= 0 ? "[" + id + "] " + s.principles[q]->name : id;
+            };
+            ss << "  - [" << f->p->id << "] " << f->p->name << ", for " << side_name(f->c) << ": ";
+            if (f->status == Firing::Excepted)
+                ss << "does not apply, its exception holds (" << f->p->exceptText[0] << ").\n";
+            else if (f->status == Firing::Overridden)
+                ss << "gives way to " << name(f->by) << ".\n";
+            else
+                ss << "would apply, but it requires " << name(f->by) << ".\n";
+        }
+    }
+
+    // Connections between the concepts (relations of the ontology)
+    std::vector<std::string> links;
+    for (const auto& r : s.relations)
+    {
+        int a = s.concept_index(r.from), b = s.concept_index(r.to);
+        const std::string A = s.concepts[a].name, B = s.concepts[b].name;
+        for (Color c : {WHITE, BLACK})
+        {
+            int sa = concept_state(s, a, c, pos, phase);
+            if (sa != 1)
+                continue;
+            std::string t;
+            if (r.kind == RelationKind::Favours && concept_state(s, b, c, pos, phase) == 1)
+                t = r.say.empty() ? "For {Side}, " + A + " supports " + B + "." : r.say;
+            else if (r.kind == RelationKind::Opposes && concept_state(s, b, ~c, pos, phase) == 1)
+                t = r.say.empty() ? "{Side}'s " + A + " is set against {Them}'s " + B + "." : r.say;
+            else if (r.kind == RelationKind::Requires && concept_state(s, b, c, pos, phase) == 0)
+                t = r.say.empty() ? "{Side} has " + A + " but not yet " + B + ", which it needs."
+                                  : r.say;
+            else if ((r.kind == RelationKind::Other || r.kind == RelationKind::PartOf)
+                     && !r.say.empty() && concept_state(s, b, c, pos, phase) == 1)
+                t = r.say;
+            if (!t.empty())
+                links.push_back(replace_all(replace_all(fill_side(t, c), "{A}", A), "{B}", B)
+                                + "  (" + r.from + " " + r.name + " " + r.to + ")");
+        }
+    }
+    if (!links.empty())
+    {
+        ss << "\nCONNECTIONS BETWEEN THE CONCEPTS:\n";
+        for (const auto& l : links)
+            ss << "  - " << l << "\n";
+    }
+
     const int net = total[us] - total[~us];
     ss << "\nIN THE SCHOOL'S WORDS: "
-       << (fired.empty()    ? "its principles are silent here: the base evaluation decides."
+       << (applied.empty()      ? "its principles are silent here: the base evaluation decides."
            : std::abs(net) < 10 ? "its principles balance each other out."
-           : net > 0        ? std::string("its principles favour you (") + side_name(us) + "), "
-                               + std::to_string(net) + " cp."
-                            : std::string("its principles favour ") + side_name(~us) + ", "
-                                + std::to_string(-net) + " cp.")
+           : net > 0            ? std::string("its principles favour you (") + side_name(us) + "), "
+                                    + std::to_string(net) + " cp."
+                                : std::string("its principles favour ") + side_name(~us) + ", "
+                                    + std::to_string(-net) + " cp.")
        << "\n================================================================\n";
     return ss.str();
 }
@@ -1332,32 +1908,49 @@ std::string verbalize(const Position& pos, int phase) {
 std::string technical(const Position& pos, int phase) {
     const School&     s = active();
     std::stringstream ss;
-    ss << "\n=== CHESS SCHOOL: " << (s.isBase ? std::string("Base (no principles)") : s.name)
+    ss << "================================================================\n"
+       << "=== CHESS SCHOOL: " << (s.isBase ? std::string("Base (no principles)") : s.name)
        << " ===\n";
     if (s.isBase)
         return ss.str() + "  The base ontology is active: the evaluation is the original one.\n";
     for (size_t i = 0; i < s.chain.size(); ++i)
         ss << "  layer " << i + 1 << ": " << s.chain[i] << "\n";
-    int changed = 0;
+    int changed = 0, holding = 0;
     for (const auto& p : Params)
         changed += p.changed();
-    ss << "  principles: " << s.principles.size() << ", parameters changed: " << changed << "\n";
-    ss << "   +-----------+----------------------+-------+-------------+-------+-------+\n"
-       << "   | Principle | Concept              | Side  |  MG    EG   | Total | Scale |\n"
-       << "   +-----------+----------------------+-------+-------------+-------+-------+\n";
-    for (const auto& f : traceLog)
+    for (const auto& c : s.concepts)
+        holding += bool(c.holds);
+    ss << "  concepts: " << s.concepts.size() << " (" << holding << " with 'holds'), relations: "
+       << s.relations.size() << ", principles: " << s.principles.size() << " ("
+       << s.order.size() << " in evaluation order), parameters changed: " << changed << "\n";
+    std::string held[COLOR_NB];
+    for (Color c : {WHITE, BLACK})
+        for (size_t k = 0; k < traceLog.holds[c].size(); ++k)
+            if (traceLog.holds[c][k] >= 0)
+                held[c] += " " + s.concepts[k].id + (traceLog.holds[c][k] ? "=yes" : "=no");
+    if (!held[WHITE].empty())
+        ss << "  concepts realised, White:" << held[WHITE] << "\n"
+           << "  concepts realised, Black:" << held[BLACK] << "\n";
+    ss << "   +-----------+----------------------+-------+------------+-------------+-------+-------+\n"
+       << "   | Principle | Concept              | Side  | Outcome    |  MG    EG   | Total | Scale |\n"
+       << "   +-----------+----------------------+-------+------------+-------------+-------+-------+\n";
+    static const char* outcome[] = {"applied", "exception", "overridden", "blocked"};
+    for (const auto& f : traceLog.firings)
     {
         ss << "   | " << std::left << std::setw(9) << f.p->id.substr(0, 9) << " | " << std::setw(20)
-           << f.p->conceptId.substr(0, 20) << " | " << std::setw(5) << side_name(f.c) << std::right
-           << " | " << std::setw(5) << UCIEngine::to_cp(f.mg, pos) << " " << std::setw(5)
-           << UCIEngine::to_cp(f.eg, pos) << " | " << std::setw(5)
+           << f.p->conceptId.substr(0, 20) << " | " << std::setw(5) << side_name(f.c) << " | "
+           << std::setw(10) << outcome[f.status] << std::right << " | " << std::setw(5)
+           << UCIEngine::to_cp(f.mg, pos) << " " << std::setw(5) << UCIEngine::to_cp(f.eg, pos)
+           << " | " << std::setw(5)
            << UCIEngine::to_cp(Trace::Helpers::interpolate(make_score(f.mg, f.eg), phase), pos)
            << " | " << std::setw(5) << f.scale << " |";
+        if (!f.by.empty())
+            ss << " by " << f.by;
         if (f.where)
             ss << " " << squares(f.where);
         ss << "\n";
     }
-    ss << "   +-----------+----------------------+-------+-------------+-------+-------+\n";
+    ss << "   +-----------+----------------------+-------+------------+-------------+-------+-------+\n";
     return ss.str();
 }
 

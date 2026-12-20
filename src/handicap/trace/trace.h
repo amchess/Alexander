@@ -149,12 +149,14 @@ std::string generate_plans_analysis(Position&          pos,
                                     struct PlanFacts*  facts);
 // [SC:trace] end
 
-std::string trace_analysis(Position&          pos,
-                           Value              v_white,
-                           uint8_t            winProb,
-                           const std::string& shashinZone,
-                           const std::string& gamePhase,
-                           int                phase);
+struct QuiescenceReport;  // [SC:quiescence] quiescence.h
+std::string trace_analysis(Position&               pos,
+                           Value                   v_white,
+                           uint8_t                 winProb,
+                           const std::string&      shashinZone,
+                           const std::string&      gamePhase,
+                           int                     phase,
+                           const QuiescenceReport& quiescence);
 }  // namespace Eval
 
 }  // namespace Alexander

@@ -51,6 +51,21 @@ non è una sottoclasse C++ ma un oggetto, e una scuola si aggiunge senza ricompi
 | **FeatureInfo** | Un fatto della posizione (sensore): nome, tipo (`FeatureType`), intervallo di valori, concetto di cui parla, funzione C++ che lo calcola da `EvalContext`. È l'unico ponte tra parte generica e parte dettagliata. |
 | **Firing** / **TraceLog** | L'esito di ogni principio in una posizione (applicato, eccezione, scavalcato, bloccato) e lo stato dei concetti per lato: la materia della verbalizzazione. |
 
+### Una scuola estende, non sovrascrive
+
+Ogni scuola parte da una **copia nuova** dell'ontologia base (anche senza `extends`, che è
+implicito) e vi applica, nell'ordine, gli strati della sua catena. L'oggetto della base non viene mai
+modificato: tornando a `base` i parametri riprendono i valori originali e la bench è identica.
+
+| Una scuola può | Una scuola non può |
+|---|---|
+| aggiungere concetti, relazioni, principi | togliere concetti della base |
+| specializzare pesi, valori dei parametri, forme verbali dei concetti base | togliere relazioni della base (`unrelate` è rifiutato) |
+| togliere o ridefinire ciò che ha aggiunto lei o una scuola da cui deriva (`disable`, `unrelate`, stesso id) | cambiare la tassonomia (`parent`) dei concetti base |
+
+Al caricamento un `info string` riassume: concetti, relazioni e parametri della base conservati;
+concetti, relazioni e principi aggiunti; pesi, parametri e forme verbali specializzati.
+
 L'ontologia base contiene già alcune relazioni: `Space favours Mobility`, `Mobility favours Threats`,
 `Threats opposes KingSafety`, `PassedPawns part_of PawnStructure`.
 
@@ -70,7 +85,9 @@ parametri ai valori originali. La bench è identica a quella del motore senza pa
 * Comando **`eval`**: con una scuola attiva la trace contiene, subito dopo il *Master's Verdict*,
   la sezione **THE SCHOOL'S VIEW**: l'analisi statica (profondità zero) nelle parole della scuola,
   compresi i concetti realizzati, i principi che si applicano, quelli che non si applicano e perché
-  (eccezione, priorità, requisito mancante) e i legami tra i concetti; nei dettagli tecnici
+  (eccezione, priorità, requisito mancante) e i legami tra i concetti. Poiché l'analisi statica ha
+  senso solo in una posizione quiescente, la sezione (come tutta l'analisi statica) viene prodotta
+  solo se la posizione lo è (vedi il README, "Quiescence"); nei dettagli tecnici
   compaiono la riga `School` della matrice e la tabella dei principi con il loro esito.
 
 La scuola si combina con l'**Avatar** (`.avt`): il peso effettivo di un termine è

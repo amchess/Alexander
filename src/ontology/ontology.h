@@ -20,23 +20,42 @@
 //
 // The classical evaluation is split in two parts:
 //
-//  * the DETAILED part: the C++ algorithms of evaluate.cpp, pawns.cpp, material.cpp (how an
-//    outpost, a king attack or a passed pawn is recognised). It never changes;
-//  * the GENERIC part: the knowledge that the algorithms apply. It is described here as an
-//    ontology, i.e. a tree of Concepts (Evaluation > Pieces > MinorPieces > Knights ...); every
-//    concept owns
-//      - Parameters   : the tunable constants of the detailed part (Outpost, PassedRank, ...),
-//      - a Weight     : the importance of the concept (percent, middlegame/endgame),
-//      - a verbal form: how the concept is put into words in the trace,
-//      - Principles   : declarative rules "when <condition> then <score>, say <sentence>",
-//                       written in the .ont language and evaluated at run time.
+//  * the DETAILED part: the C++ algorithms of evaluate.cpp, pawns.cpp, material.cpp and the
+//    feature vocabulary of ont_features.cpp (how an outpost, a king attack or a passed pawn is
+//    recognised). It never changes;
+//  * the GENERIC part: the knowledge that the algorithms apply, described as an ontology.
+//
+// Metamodel (the classes below; a picture is in doc/ChessSchoolOntologyClassDiagram.svg):
+//
+//  School ........... a whole ontology: concepts, relations, principles, parameter values. Schools
+//                     are layered with 'extends' (base < Cuban school < Capablanca < ...).
+//  Concept .......... a chess concept (Knights, KingSafety, Development ...). Attributes: weight
+//                     (percent MG/EG), verbal form, 'holds' (the condition under which the concept
+//                     is realised for a side), its Parameters.
+//  Relation ......... a typed, directed link between two concepts:
+//                       is_a      taxonomy (the tree; weights propagate along it)
+//                       part_of   composition (structural, verbal form)
+//                       requires  precondition: the principles of the concept (and of its
+//                                 sub-concepts) apply only if the target concept holds
+//                       favours   the source helps the target (verbal form: connections)
+//                       opposes   the source works against the target (verbal form)
+//                       <other>   any other named relation (structural, verbal form)
+//  Parameter ........ a constant of the detailed part owned by a concept (Outpost, PassedRank...)
+//  Principle ........ a defeasible production rule of a concept:
+//                       when <Expr> [except <Expr>] [requires <concept|principle>]
+//                       -> score (mg, eg) x scale, say <sentence>
+//                     with the relations between principles: 'overrides' (suspends another
+//                     principle when it applies), 'group' + 'priority' (alternatives: the
+//                     strongest applicable one prevails), 'requires' (another principle applies).
+//  Expr ............. the expressions of conditions and scales (a small typed language)
+//  Feature .......... a fact of the position (sensor): typed (flag, count, distance, rank...),
+//                     with its range of values and the concept it is about.
+//  Firing ........... the outcome of a principle in a position (applied, excepted, overridden,
+//                     blocked): the material of the verbal form.
 //
 // The BASE ontology (built in) reproduces the engine exactly: no principles, every weight at
 // 100%, every parameter at its original value. A CHESS SCHOOL (.ont file, UCI option
-// "Chess School") specialises/extends it: it can re-weight concepts, change parameters, add new
-// concepts and add new principles (e.g. the principles a GM extracted from Capablanca's games).
-// A school can extend another school ("extends"), so the knowledge is layered:
-//     base  <  Cuban school  <  Capablanca  <  Capablanca 1921 (World Championship match)
+// "Chess School") specialises/extends it.
 //
 // The file format is documented in doc/ChessSchoolOntology.md; "ontology" at the UCI prompt
 // prints the active ontology in the same format (with the base school: the base ontology).
@@ -46,7 +65,6 @@
 
 #include <cstdint>
 #include <iosfwd>
-#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -67,7 +85,7 @@ struct Entry;
 namespace Ontology {
 
 // ------------------------------------------------------------------------------------------------
-// Parameters: constants of the detailed part that a school may change
+// Parameter: a constant of the detailed part that a school may change
 // ------------------------------------------------------------------------------------------------
 enum class ParamKind {
     Score,  // ScoreForClassical: "mg eg" pair
@@ -75,7 +93,7 @@ enum class ParamKind {
 };
 
 struct Parameter {
-    std::string              name;     // "Outpost", "MobilityBonus.Knight", "KingDanger"
+    std::string              name;       // "Outpost", "MobilityBonus.Knight", "KingDanger"
     std::string              conceptId;  // owning concept
     std::string              doc;
     ParamKind                kind = ParamKind::Score;
@@ -92,7 +110,46 @@ struct Parameter {
 };
 
 // ------------------------------------------------------------------------------------------------
-// Expressions of the .ont language (conditions, scales) compiled to a small tree
+// Feature: a typed fact of the position (the vocabulary of the expressions)
+// ------------------------------------------------------------------------------------------------
+enum class FeatureType : uint8_t {
+    Flag,      // 0 / 1
+    Count,     // number of units, squares, files
+    Distance,  // king distance, 0..8
+    Rank,      // relative rank, 1..8 (0: none)
+    Phase,     // 0 (endgame) .. 128 (middlegame)
+    Ply,       // plies played
+    Points     // material points
+};
+const char* type_name(FeatureType t);
+
+struct EvalContext {
+    const Position&        pos;
+    const Pawns::Entry*    pe;
+    const Material::Entry* me;
+    const Bitboard (*attackedBy)[PIECE_TYPE_NB];  // [COLOR_NB][PIECE_TYPE_NB]
+    const Bitboard*        attackedBy2;           // [COLOR_NB]
+    const Bitboard*        kingRing;              // [COLOR_NB]
+    const Bitboard*        mobilityArea;          // [COLOR_NB]
+};
+
+using FeatureFn = int (*)(const EvalContext&, Color us, Bitboard* where);
+
+struct FeatureInfo {
+    const char* name;
+    bool        sided;  // takes a side argument (default: us)
+    FeatureFn   fn;
+    const char* doc;
+    FeatureType type;
+    int         lo, hi;     // range of values
+    const char* conceptId;  // the base concept the fact is about
+};
+
+const std::vector<FeatureInfo>& features();
+int                             feature_id(const std::string& name);  // -1 if unknown
+
+// ------------------------------------------------------------------------------------------------
+// Expr: conditions and scales, compiled to a tree
 // ------------------------------------------------------------------------------------------------
 enum class Side : uint8_t {
     Us,
@@ -133,111 +190,147 @@ struct Expr {
 };
 
 // ------------------------------------------------------------------------------------------------
-// Feature vocabulary (sensors): the facts of a position that principles can talk about. They are
-// computed by the detailed part (ont_features.cpp) from the data of the evaluation, lazily and
-// only when a loaded principle uses them.
-// ------------------------------------------------------------------------------------------------
-struct EvalContext {
-    const Position&        pos;
-    const Pawns::Entry*    pe;
-    const Material::Entry* me;
-    const Bitboard (*attackedBy)[PIECE_TYPE_NB];  // [COLOR_NB][PIECE_TYPE_NB]
-    const Bitboard*        attackedBy2;           // [COLOR_NB]
-    const Bitboard*        kingRing;              // [COLOR_NB]
-    const Bitboard*        mobilityArea;          // [COLOR_NB]
-};
-
-using FeatureFn = int (*)(const EvalContext&, Color us, Bitboard* where);
-
-struct FeatureInfo {
-    const char* name;
-    bool        sided;  // takes a side argument (default: us)
-    FeatureFn   fn;
-    const char* doc;
-};
-
-const std::vector<FeatureInfo>& features();
-int                             feature_id(const std::string& name);  // -1 if unknown
-
-// ------------------------------------------------------------------------------------------------
-// Concepts, principles, schools
+// Concept and Relation
 // ------------------------------------------------------------------------------------------------
 struct Concept {
-    std::string              id;      // "Knights"
-    std::string              parent;  // "MinorPieces" ("" for the root "Evaluation")
-    std::string              name;    // human name
-    std::string              doc;
-    int                      weightIndex = -1;  // index in Weights[] (evaluate_handicap.h) or -1
-    int                      term        = -1;  // Trace term used for its verbal form, or -1
-    std::string              say;  // verbal form: {Leader} {leader} {Trailer} {value} {name}
-    int                      weight[2] = {100, 100};  // school weight, percent (MG, EG)
-    std::vector<std::string> params;
-    bool                     builtin = true;
+    std::string                 id;      // "Knights"
+    std::string                 parent;  // is_a ("" for the root "Evaluation")
+    std::string                 name;    // human name
+    std::string                 doc;
+    int                         weightIndex = -1;  // index in Weights[] (evaluate_handicap.h)
+    int                         term        = -1;  // Trace term of its verbal form, or -1
+    std::string                 say;  // verbal form: {Leader} {leader} {Trailer} {value} {name}
+    int                         weight[2] = {100, 100};  // school weight, percent (MG, EG)
+    std::vector<std::string>    holdsText;               // joined with 'and'
+    std::shared_ptr<const Expr> holds;  // nullptr: no condition (state from its term, if any)
+    std::vector<std::string>    params;
+    bool                        builtin = true;
 };
 
+enum class RelationKind : uint8_t {
+    IsA,
+    PartOf,
+    Requires,
+    Favours,
+    Opposes,
+    Other
+};
+const char* relation_name(RelationKind k);
+
+struct Relation {
+    RelationKind kind = RelationKind::Other;
+    std::string  name;      // keyword in the .ont file ("favours", or the name of another kind)
+    std::string  from, to;  // concept ids
+    std::string  say;       // verbal form: {Side} {Them} {A} {B} (optional)
+    bool         builtin = false;  // relation of the base ontology: a school cannot remove it
+};
+
+// ------------------------------------------------------------------------------------------------
+// Principle: a defeasible production rule
+// ------------------------------------------------------------------------------------------------
 struct Principle {
-    std::string           id;       // "CAPA-001"
-    std::string           name;     // "Two bishops in open positions"
-    std::string           conceptId;  // concept it belongs to
-    std::string           whenText, scaleText, whereText;
-    std::unique_ptr<Expr> when;   // nullptr: always
-    std::unique_ptr<Expr> scale;  // nullptr: 1
-    int                   whereFeature = -1;  // feature whose squares fill {where}
-    Side                  whereSide    = Side::Us;
-    int                   mg = 0, eg = 0;  // internal units
-    std::string           say;
-    std::string           source;  // game, book, chapter it was extracted from
-    std::string           file;    // school file that defined it
-    int                   wmg = 100, weg = 100;  // weight of its concept path, percent
+    std::string                 id;         // "CAPA-001"
+    std::string                 name;       // "Two bishops in open positions"
+    std::string                 conceptId;  // concept it belongs to
+    std::string                 whenText, scaleText, whereText;
+    std::vector<std::string>    exceptText;  // joined with 'or'
+    std::unique_ptr<Expr>       when;        // nullptr: always
+    std::unique_ptr<Expr>       except;      // nullptr: no exception
+    std::unique_ptr<Expr>       scale;       // nullptr: 1
+    int                         whereFeature = -1;  // feature whose squares fill {where}
+    Side                        whereSide    = Side::Us;
+    int                         mg = 0, eg = 0;  // internal units
+    int                         priority = 0;    // within its group / against equal overrides
+    std::string                 group;           // alternatives: the strongest applicable wins
+    std::vector<std::string>    overrides;       // principles it suspends when it applies
+    std::vector<std::string>    requires_;       // concepts that must hold / principles that
+                                                 // must apply (same side)
+    std::string                 say;
+    std::string                 source;  // game, book, chapter it was extracted from
+    std::string                 file;    // school file that defined it
+    std::vector<int>            used;    // features used (when, except, scale)
+
+    // Compiled by the school (finalize): indices in School::concepts / School::principles
+    int              wmg = 100, weg = 100;  // weight of its concept path, percent
+    std::vector<int> needConcepts;          // must hold (own + inherited 'requires')
+    std::vector<int> needPrinciples;        // must apply
+    std::vector<int> overriddenBy;          // suspended if one of these applies
+    std::vector<int> about;                 // concepts of the features it uses
 };
 
+// ------------------------------------------------------------------------------------------------
+// School: a whole ontology
+// ------------------------------------------------------------------------------------------------
 struct School {
-    std::string                           name = "Base";
-    std::string                           author;
-    std::string                           description;
-    std::vector<std::string>              chain;  // files, base first
-    std::vector<Concept>                  concepts;
+    std::string                             name = "Base";
+    std::string                             author;
+    std::string                             description;
+    std::vector<std::string>                chain;  // files, base first
+    std::vector<Concept>                    concepts;
+    std::vector<Relation>                   relations;  // all but is_a (the 'parent' field)
     std::vector<std::unique_ptr<Principle>> principles;
-    int                                   verbalThreshold = 15;  // cp, verbal form of concepts
-    bool                                  isBase = true;
-    // overridden parameter values: (param name, index, mg, eg)
+    std::vector<int>                        order;  // evaluation order of the principles
+    int                                     verbalThreshold = 15;  // cp, verbal form
+    bool                                    isBase          = true;
+    bool                                    evaluated       = false;  // principles or 'holds'
     struct ParamSet {
         std::string name;
         int         index, mg, eg;
     };
-    std::vector<ParamSet> paramSets;
+    std::vector<ParamSet> paramSets;  // parameter values set by the school
 
     const Concept* find_concept(const std::string& id) const;
     Concept*       find_concept(const std::string& id);
+    int            concept_index(const std::string& id) const;    // -1 if unknown
+    int            principle_index(const std::string& id) const;  // -1 if unknown
+    bool           descends(int conceptIndex, int ancestor) const;     // is_a*, reflexive
 };
 
 // ------------------------------------------------------------------------------------------------
-// Trace of the principles (filled only by the traced evaluation)
+// Firing: the outcome of a principle in a position (traced evaluation only)
 // ------------------------------------------------------------------------------------------------
 struct Firing {
+    enum Status : uint8_t {
+        Applied,
+        Excepted,    // its exception holds
+        Overridden,  // a principle that prevails over it applies ('by')
+        Blocked      // a requirement is missing ('by': concept or principle id)
+    };
     const Principle* p;
     Color            c;
-    int              mg, eg;  // internal units, after the scale
+    Status           status;
+    int              mg, eg;  // internal units, after the scale (Applied only)
     int              scale;
     Bitboard         where;
+    std::string      by;
 };
-extern std::vector<Firing> traceLog;
+
+struct TraceLog {
+    std::vector<Firing> firings;
+    std::vector<int8_t> holds[COLOR_NB];  // per concept: 1 holds, 0 not, -1 no condition
+    void                clear() {
+        firings.clear();
+        holds[WHITE].clear();
+        holds[BLACK].clear();
+    }
+};
+extern TraceLog traceLog;
 
 // ------------------------------------------------------------------------------------------------
 // API
 // ------------------------------------------------------------------------------------------------
 // Registry of the parameters of the detailed part (filled by Eval::register_parameters())
-void add_parameter(Parameter p);
+void                          add_parameter(Parameter p);
 const std::vector<Parameter>& parameters();
 const Parameter*              parameter(const std::string& name);
 
 void          init();  // builds the base ontology (call once, before the UCI loop)
 void          load_school(const std::string& spec);  // "" / "base" / path of a .ont file
 const School& active();
-bool          has_principles();  // fast test for the evaluation
+bool          has_principles();  // fast test for the evaluation: anything to evaluate
 
 // Principles of the active school, for both sides (internal units, before the School weight).
-// 'log': traced evaluation, the principles that apply are recorded in traceLog.
+// 'log': traced evaluation, the outcome of every principle and the concept states are recorded.
 void evaluate_principles(const EvalContext& ctx, ScoreForClassical out[COLOR_NB], bool log);
 
 // The active ontology in .ont syntax (base ontology when the base school is active)

@@ -228,6 +228,12 @@ MinorPieces > Knights ...). A school, written by a chess master together with a 
 - extend another school (`extends "Capablanca.ont"`), so that the knowledge is layered: base, a national
   school, a player, a period of his career.
 
+A school always **extends** the base ontology and never overwrites it: every school starts from a fresh
+copy of the base (even without `extends`), adds concepts, relations and principles, and can only
+specialise what the base has (weights, constant values, verbal forms); it cannot remove base concepts or
+relations, nor change their taxonomy. The base itself is never modified: `base` restores exactly the
+original evaluation. On loading, an `info string` says what was kept, added and specialised.
+
 The object model (metamodel) of the ontology is drawn in
 [doc/ChessSchoolOntologyClassDiagram.svg](doc/ChessSchoolOntologyClassDiagram.svg).
 
@@ -727,23 +733,66 @@ output has two parts, in this order:
 
 **It is a static analysis.** `eval` does not search. Every value comes from the static (classical)
 evaluation; the "what if" probes (a move, a trade, a pass) are resolved only by a small quiescence
-search (captures that do not lose material, evasions when in check). Tactical blows beyond the
-captures on the board are not seen: the plan of the verdict can differ from the best move found
-by a search (`go`).
+search (captures that do not lose material, evasions when in check). A static analysis has a meaning
+only in a **quiescent** position, so `eval` first checks it (see [Quiescence](#quiescence)) and
+produces the analysis only if the position is quiescent. The plan of the verdict can still differ
+from the best move found by a search (`go`).
 
 **Strength and content.** With `UCI_LimitStrength` (or `LimitStrength_CB`) the engine evaluates
 only what a player of the chosen Elo takes into account (Handicap mode), and the trace shows only
 those terms: pawn structure and passed pawns from 2000 Elo, Winnable (initiative) from 2200,
 material imbalances from 2400. Without the limit every term is evaluated.
 
-**In check.** The analysis is printed in check too: the verdict focuses on the answer to the
-check, and the technical part opens with
-`*** <side> is in check: static values below are indicative only. ***` (the classical evaluation
-is not defined in check). Up to Alexander 8.2 the output in check was the single line
-`Final evaluation: none (in check)`.
+**In check.** A position in check is not quiescent: `eval` prints only the quiescence block (up to
+Alexander 9.4 a traced analysis marked as indicative was printed; up to 8.2 the single line
+`Final evaluation: none (in check)`).
 
 **Units and point of view.** Centipawns on the UCI scale (`cp`), from White's point of view unless
 a line says otherwise. The verdict is addressed to the side to move ("you", "your").
+
+## Quiescence
+
+Static analysis (the evaluation, the Master's Verdict, the school's view, the technical modules)
+describes a position correctly only if nothing is pending on the board. `eval` therefore first decides
+whether the position is **quiescent**:
+
+> A position is quiescent when the side to move has a legal move and is not in check, the side to move
+> has no **tactic**, and the opponent has no **threat**. A tactic is a move (quiet, check or capture)
+> that, against every reply, mates or wins material (at least a pawn), the captures and checks that
+> follow included, and whose gain survives the defender's quiet resources. A threat is a tactic the
+> opponent would have if the side to move passed: quiet threats (forks, double attacks, discovered
+> attacks, mate threats) are included.
+
+If the position is quiescent, the trace opens with the block below and continues as usual. If it is
+not, the block says why and **the static analysis is not produced**, because it would describe a position
+in flux; only the details of the algorithm follow. Search the position (`go`) instead.
+
+```
+================================================================
+>>> QUIESCENCE: NOT QUIESCENT <<<
+  - Black threatens, if it were its move: d4c2 e1d1 c2a1, winning 500 cp of material.
+STATIC ANALYSIS HAS NO MEANING HERE, so it is not produced: the evaluation, the
+Master's Verdict, the school's view and the technical modules would describe a
+position in flux. Search the position (go), or evaluate the quiet position that
+follows the forced play.
+================================================================
+```
+
+The algorithm (the side to move is "us"; every step is printed in `=== QUIESCENCE ANALYSIS ===`):
+
+| Step | What it does |
+|------|--------------|
+| 0. Terminal | No legal move: checkmate or stalemate (status **TERMINAL**). |
+| 1. Check | Us in check: the reply is forced, not quiescent. |
+| 2. Tactics of us | Tactical search: every legal move of ours, every legal reply, then a quiescence search for us (captures with SEE >= 0 and promotions, and at its first ply the quiet checks, so that mates in two and forks with check are seen; all evasions in check; no legal move in check is mate). Alpha-beta on the material only (P 100, N 300, B 300, R 500, Q 900): the positional terms would make any move look like a gain. A material gain of at least a pawn is then **verified** by a null-window search of five full plies, which gives the defender its quiet resources (in the Ruy Lopez, 4.Bxc6 dxc6 5.Nxe5 seems to win a pawn and is refuted by 5...Qd4); a gain that does not survive it is reported as refuted. |
+| 3. Threats of them | The same search for the opponent after a null move. |
+| 4. Tension | The even exchanges available to us (SEE = 0): reported, they do not change the material. |
+| 5. Verdict | **QUIESCENT** only if steps 0-3 find nothing, otherwise **NOT QUIESCENT** with the reasons. |
+
+The horizon is two full plies plus the captures and checks that follow (five plies for the
+verification): combinations that need two quiet moves of the attacker are not "static" any more and are
+left to the search. The cost is small (a few thousand nodes of a material-only search, a fraction of a
+second).
 
 ## The Master's Verdict
 
@@ -763,7 +812,8 @@ It opens with `>>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<` and
 | **IN A NUTSHELL** | The position and the plan in one sentence. | The summary to remember. |
 
 With a forced mate (for or against the side to move) the verdict is short: the evaluation, the plan
-and the summary. With no legal move it says CHECKMATE or STALEMATE.
+and the summary. With no legal move (checkmate, stalemate) there is no verdict: the quiescence block
+says TERMINAL.
 
 ### The school's view
 
@@ -787,6 +837,7 @@ With `base` this section is not printed and the output is the same as before.
 |-------|---------|
 | **GENERAL INFORMATION** | As before: final evaluation (cp and win probability), Shashin zone, game phase. |
 | **ADVANCED GENERAL MODULES** | *New*: side to move and its win probability, strategic outlook of the zone, phase advantage (sum of all the terms, middlegame against endgame). |
+| **QUIESCENCE ANALYSIS** | *New*: the steps of the quiescence algorithm (see [Quiescence](#quiescence)): terminal position, check, the tactics of the side to move and the threats of the opponent (line, material won or mate, refuted gains, nodes), the tension, the verdict. It follows the evaluation matrix. |
 | **DETAILED EVALUATION MATRIX (cp)** | *New*: every term for White, for Black and the net advantage, MG and EG, and the raw total. |
 | **Element rows and SUBELEMENTS** | As before (see the [Metrics Table](#metrics-table)): Material, Imbalances, Pawns, Passed, Knights, Bishops, Rooks, Queens, King safety, Threats, Mobility, Space, Winnable. |
 | **ADVANCED ... MODULES** | *New*, after each element: its score per colour (cp), the diagnostics of the element (outposts, open files, blockades, color complexes...), what changes in simplified scenarios (for example after a queen trade) and an **OTB STRATEGIC SYNTHESIS** (Theory / Action). |
@@ -845,6 +896,9 @@ The classical modules of the technical part, and what each level of player can t
 
 - Read the output up to the `readyok` that answers an `isready` sent right after `eval`: the last
   line depends on the version (from Alexander 9 the counterfactual analysis follows `Best move:`).
+- The output opens with a block between two lines of 64 `=` that starts with
+  `>>> QUIESCENCE: <status> <<<`, where the status is `QUIESCENT`, `NOT QUIESCENT` or `TERMINAL`. Only
+  with `QUIESCENT` does the static analysis follow; otherwise only `=== QUIESCENCE ANALYSIS ===` follows.
 - The verdict is everything before the `TECHNICAL PARAMETERS AND DETAILS` separator: it starts after
   `>>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<` and ends with a line of 64 `=`.
   With a chess school, the line of 64 `=` and `>>> THE SCHOOL'S VIEW: ... <<<` that may follow open the
@@ -855,7 +909,7 @@ The classical modules of the technical part, and what each level of player can t
   counterfactual analysis runs to the end. Besides these, `=== ADVANCED GENERAL MODULES ===` and the
   evaluation matrix come between `=== GENERAL INFORMATION ===` and the `ELEMENT | MG EG Total` header.
   A parser written for the older trace can skip all of them.
-- In check the technical part opens with `*** <side> is in check: static values below are indicative only. ***`.
+- In check, and in any position that is not quiescent, there is no static analysis: see the first item.
 
 ## What to expect from Syzygybases?
 

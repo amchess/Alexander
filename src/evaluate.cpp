@@ -35,6 +35,7 @@
 #include "handicap/trace/trace.h"
 #include "wdl/win_probability.h"
 #include "ontology/ontology.h"  // [SC:ontology]
+#include "handicap/trace/quiescence.h"  // [SC:quiescence]
 namespace Alexander {
 
 using namespace Attacks;  // Stockfish 19 moved the attack tables to Alexander::Attacks
@@ -1031,9 +1032,12 @@ Value evaluate(const Position& pos) {
 // descriptions and values of each evaluation term. Useful for debugging.
 // Trace scores are from white's point of view
 std::string Eval::trace(Position& pos) {
-    // [SC:trace] In check the analysis is still produced: the Master's Verdict then focuses on
-    // the answer to the check, and the static terms below are marked as indicative only (the
-    // classical evaluation is not meant for positions in check).
+    // [SC:quiescence] Static analysis has a meaning only in a quiescent position: no check, no
+    // tactic of the side to move, no threat of the opponent. Otherwise the trace says why and
+    // stops there (handicap/trace/quiescence.h).
+    const QuiescenceReport quiescence = analyze_quiescence(pos);
+    if (quiescence.status != QuiescenceReport::Quiescent)
+        return quiescence_summary(quiescence, pos) + quiescence_details(quiescence, pos);
 
     // Initialize the trace tables
     std::memset(Trace::scores, 0, sizeof(Trace::scores));
@@ -1056,7 +1060,7 @@ std::string Eval::trace(Position& pos) {
     int              phase         = materialEntry->game_phase();
 
     // The handicap analysis function produces the trace output
-    return Eval::trace_analysis(pos, v_white, winProb, shashinZone, gamePhase, phase);
+    return Eval::trace_analysis(pos, v_white, winProb, shashinZone, gamePhase, phase, quiescence);
 }
 
 // [SC:trace] begin
