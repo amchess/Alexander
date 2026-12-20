@@ -194,6 +194,60 @@ Blunders(middlegame,Tal)=28
 Blunders(depth)=0
 ```
 
+### Chess School
+A string, default `base`: the **chess school** the evaluation thinks with. `base` is the base ontology,
+i.e. the classical evaluation exactly as it is (same bench, same speed). Otherwise the path of a file in
+`.ont` format that specialises or extends the base ontology.
+
+The generic part of the classical evaluation (its concepts, their weights, the constants of the code
+and the principles) is described as an **ontology**: a tree of concepts (Evaluation > Pieces >
+MinorPieces > Knights ...). A school, written by a chess master together with a programmer, can
+
+- re-weight the concepts (`weight Mobility = 110 105`, percent in the middlegame and in the endgame),
+- change the constants of the evaluation (`param RookOnOpenFile[open] = 55 30`),
+- add its own concepts and up to hundreds of **principles**: declarative rules "when <condition on the
+  position> then <score>, and say it this way", for example
+
+  ```
+  principle CAPA-004
+    name    "Rook on the seventh rank"
+    concept Rooks
+    when    rooks_on_seventh(us) >= 1
+    scale   rooks_on_seventh(us)
+    score   20 35
+    say     "{Side} controls the seventh rank ({where}): the enemy pawns and king are tied down."
+  end
+  ```
+
+- relate its concepts: a concept *holds* (is realised) for a side under a condition, and concepts are
+  linked by `is_a`, `part_of`, `requires` (a precondition of their principles), `favours`, `opposes` or any
+  named relation,
+- make its principles defeasible, as a master's knowledge is: exceptions (`except`), alternatives in a
+  `group` where the one with the highest `priority` prevails, principles that `override` others,
+  principles that `require` another principle or concept,
+- extend another school (`extends "Capablanca.ont"`), so that the knowledge is layered: base, a national
+  school, a player, a period of his career.
+
+The object model (metamodel) of the ontology is drawn in
+[doc/ChessSchoolOntologyClassDiagram.svg](doc/ChessSchoolOntologyClassDiagram.svg).
+
+So an avatar of a player does not only play like him: with `eval` it also **thinks** like him, and the
+trace puts the static analysis (depth 0) into the words of his school (see
+[The school's view](#the-schools-view)). The school multiplies the weights of the *Avatar File*, which
+can weight all the principles with `School(mg)` and `School(eg)`.
+
+The UCI command `ontology` prints the active ontology in `.ont` format; with `base` it is the base ontology,
+with every concept, constant and the vocabulary of the facts the principles can use
+([examples/base.ont](examples/base.ont)). Errors in a file are reported as
+`info string Chess School: <file>:<line>: <message>` and the faulty directive is skipped; if a file of the
+chain cannot be read, the base ontology stays active. Change school before a game (then `ucinewgame`),
+not during a search.
+
+Examples: [Capablanca.ont](examples/Capablanca.ont) (an illustrative sample of 15 principles, a template
+for a master's formalisation) and [Capablanca-Endgame.ont](examples/Capablanca-Endgame.ont) (a school that
+extends it). The format and the workflow from the master's words to the file are in
+[doc/ChessSchoolOntology.md](doc/ChessSchoolOntology.md).
+
 
 ### Sygyzy End Game table bases
 
@@ -646,6 +700,10 @@ It assigns a value to a position that is used in alpha-beta (PVS) search
 to find the best move. The classical evaluation computes this value as a function
 of various chess concepts, handcrafted by experts, tested and tuned using fishtest.
 
+In Alexander these concepts form an ontology (see *Chess School*): the algorithms that recognise the
+features of a position are the detailed part and never change, while the concepts, their weights, the
+constants and the principles are the generic part, which a chess school can specialise and extend.
+
 # Trace (eval command) infos
 
 The UCI command `eval` prints the static analysis of the current position. From Alexander 9 the
@@ -707,6 +765,22 @@ It opens with `>>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<` and
 With a forced mate (for or against the side to move) the verdict is short: the evaluation, the plan
 and the summary. With no legal move it says CHECKMATE or STALEMATE.
 
+### The school's view
+
+With a *Chess School* other than `base`, the verdict is followed by a section that opens with a line of
+64 `=` and `>>> THE SCHOOL'S VIEW: <school> <<<`, and ends with a line of 64 `=`:
+
+| Section | What it says |
+|---------|--------------|
+| **EMPHASIS** | The concepts the school weights differently from the base (percent, middlegame/endgame). |
+| **HOW THE SCHOOL READS THE POSITION** | The concepts of the evaluation that matter here, in the words of the school, by importance. |
+| **PRINCIPLES OF THE SCHOOL THAT APPLY** | Every principle that applies, for each side: value (cp), its sentence with the squares it is about, and its source (game, book). |
+| **EXCEPTIONS, PRIORITIES AND REQUIREMENTS** | The principles that are relevant but do not apply, and why: their exception holds, a stronger principle prevails, or a concept or principle they require is missing. |
+| **CONNECTIONS BETWEEN THE CONCEPTS** | The relations of the ontology that are visible in the position (a concept that favours, opposes or still lacks another). |
+| **IN THE SCHOOL'S WORDS** | Which side the principles of the school favour, and by how much. |
+
+With `base` this section is not printed and the output is the same as before.
+
 ## Technical parameters and details
 
 | Block | Content |
@@ -717,6 +791,7 @@ and the summary. With no legal move it says CHECKMATE or STALEMATE.
 | **Element rows and SUBELEMENTS** | As before (see the [Metrics Table](#metrics-table)): Material, Imbalances, Pawns, Passed, Knights, Bishops, Rooks, Queens, King safety, Threats, Mobility, Space, Winnable. |
 | **ADVANCED ... MODULES** | *New*, after each element: its score per colour (cp), the diagnostics of the element (outposts, open files, blockades, color complexes...), what changes in simplified scenarios (for example after a queen trade) and an **OTB STRATEGIC SYNTHESIS** (Theory / Action). |
 | **KING SAFETY & THREATS SUBELEMENTS** | *New*: king safety (pawn shelter, attackers) and tactical threats (hanging pieces, forks, pins) per colour, their audit and the effect of a queen trade. |
+| **CHESS SCHOOL** | *New*: the active school and the files it is made of, the number of principles and of constants changed, and the concepts realised by each side, and the table of the relevant principles (concept, side, outcome: applied, exception, overridden or blocked, by what, MG, EG, total, scale, squares). With `base` one line says that the original evaluation is in use. The **School** row of the evaluation matrix is the sum of the principles. |
 | **FINAL SUMMARY**, **ADVANCED MAKOGONOV MODULES** | Makogonov ranking, as before; *new*: the direction in which to reroute the worst piece (in the endgame the king too) and the most valuable piece. |
 | **Legal moves sorted by static activity**, **Best move** | As before, but every move is now evaluated with the quiet evaluation (captures resolved): a capture no longer looks winning when the recapture is on the board. |
 | **COUNTERFACTUAL ANALYSIS: PLANS** | *New*: 1. piece values by ablation (what each piece is worth here) and their efficiency; 2. trade advisor; 3. threats (what the opponent would do if the side to move passed); 4. candidate plans (quiet value, gain against passing, why); 4b. two-ply check (after the opponent's best reply); 5. pawn breaks and tension; 6. maneuvers (Makogonov); 7. the opponent's ideas (prophylaxis). |
@@ -772,6 +847,8 @@ The classical modules of the technical part, and what each level of player can t
   line depends on the version (from Alexander 9 the counterfactual analysis follows `Best move:`).
 - The verdict is everything before the `TECHNICAL PARAMETERS AND DETAILS` separator: it starts after
   `>>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<` and ends with a line of 64 `=`.
+  With a chess school, the line of 64 `=` and `>>> THE SCHOOL'S VIEW: ... <<<` that may follow open the
+  school's view, which also ends with a line of 64 `=`.
 - The lines of the older trace are printed unchanged. Every block added by Alexander 9 starts with a
   line of 64 `=` followed by a title `=== ... ===`, and runs up to the next element row
   (`Name | mg eg total |`), `FINAL SUMMARY` or `Legal moves sorted by static activity`; the

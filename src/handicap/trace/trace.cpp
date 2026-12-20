@@ -17,6 +17,7 @@
 #include "plans.h"
 #include "verdict.h"
 #include "../evaluate_handicap.h"
+#include "../../ontology/ontology.h"
 #include "../../pawns.h"
 #include "../../uci.h"
 #include "../../movegen.h"
@@ -225,6 +226,9 @@ std::string trace_analysis(Position&          pos,
     }
 
     // Final analyses (Makogonov ranking uses the game phase)
+    // [SC:ontology] Principles of the active chess school (technical table)
+    tech << Ontology::technical(pos, phase);
+
     tech << generate_makogonov_ranking(pos, pawnEntry, gamePhase);
     tech << generate_legal_moves_analysis(pos);
 
@@ -237,6 +241,8 @@ std::string trace_analysis(Position&          pos,
     ss << "Reading guide: the MASTER'S VERDICT (plain language) comes first; all the technical\n"
           "parameters it is based on follow after the separator.\n\n";
     ss << compose_verdict(pos, facts, v_white, winProb, shashinZone, gamePhase, phase);
+    // [SC:ontology] The static analysis in the words of the active chess school (if not base)
+    ss << Ontology::verbalize(pos, phase);
     ss << "\n"
        << std::string(64, '#') << "\n"
        << "####            TECHNICAL PARAMETERS AND DETAILS            ####\n"

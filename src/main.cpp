@@ -33,6 +33,7 @@
 // wdl model
 #include "uci.h"
 #include "wdl/win_probability.h"
+#include "ontology/ontology.h"  // [SC:ontology]
 #include "learn/learn.h"  // learning
 
 using namespace Alexander;
@@ -62,6 +63,9 @@ int main(int argc, char* argv[]) {
     //for classical begin
     Eval::initHandicapMode(uci->engine_options());
     Eval::loadAvatar(uci->engine_options()["Avatar File"]);  //handicap mode
+    Ontology::init();                                         // [SC:ontology] base ontology
+    if (std::string(uci->engine_options()["Chess School"]) != "base")
+        Ontology::load_school(uci->engine_options()["Chess School"]);
     PSQT::init();
     Bitbases::init();
     Endgames::init();

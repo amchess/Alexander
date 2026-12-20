@@ -49,6 +49,7 @@ enum {
     PASSED_PAWN_INDEX,
     SPACE_INDEX,
     WINNABLE_INDEX,
+    SCHOOL_INDEX,  // [SC:ontology] principles of the active chess school
     AVATAR_NB
 };
 struct Weight {
@@ -68,13 +69,22 @@ inline Weight Weights[AVATAR_NB] = {{"Material(mg)", "Material(eg)", 100, 100},
                                     {"Threats(mg)", "Threats(eg)", 100, 100},
                                     {"PassedPawns(mg)", "PassedPawns(eg)", 100, 100},
                                     {"Space(mg)", "Space(eg)", 100, 100},
-                                    {"Winnable(mg)", "Winnable(eg)", 100, 100}};
+                                    {"Winnable(mg)", "Winnable(eg)", 100, 100},
+                                    {"School(mg)", "School(eg)", 100, 100}};
+
+// [SC:ontology] Weights of the concepts of the active chess school (ontology/ontology.cpp), percent,
+// [index][MG/EG]: the product of the weights of the concept and of its ancestors. They multiply
+// the avatar weights above; with the base ontology they are all 100 and the evaluation is the
+// original one (x * 100 / 100 == x).
+inline int ConceptWeights[AVATAR_NB][2] = {
+  {100, 100}, {100, 100}, {100, 100}, {100, 100}, {100, 100}, {100, 100}, {100, 100},
+  {100, 100}, {100, 100}, {100, 100}, {100, 100}, {100, 100}, {100, 100}, {100, 100}};
 template<Phase P>
 inline Value apply_weight(Value v, int wi) {
     if constexpr (P == MG)
-        return v * Weights[wi].mg / 100;
+        return v * Weights[wi].mg / 100 * ConceptWeights[wi][MG] / 100;
     else if constexpr (P == EG)
-        return v * Weights[wi].eg / 100;
+        return v * Weights[wi].eg / 100 * ConceptWeights[wi][EG] / 100;
 }
 
 inline ScoreForClassical apply_weights(ScoreForClassical s, int wi) {

@@ -34,28 +34,51 @@
 #include <string>
 #include "handicap/trace/trace.h"
 #include "wdl/win_probability.h"
+#include "ontology/ontology.h"  // [SC:ontology]
 namespace Alexander {
 
 using namespace Attacks;  // Stockfish 19 moved the attack tables to Alexander::Attacks
 using namespace Trace;
 namespace {
 
+// [SC:ontology] The constants below are the GENERIC part of the evaluation: they are no longer
+// constexpr because a chess school (.ont file, UCI option "Chess School") may change them.
+// Eval::register_parameters() (end of this file) attaches each of them to its concept of the
+// ontology; the base ontology keeps exactly these values. The algorithms that use them (the
+// DETAILED part) do not change.
+
 // Threshold for lazy and space evaluation
 constexpr Value LazyThreshold1 = Value(3622);
 constexpr Value LazyThreshold2 = Value(1962);
-constexpr Value SpaceThreshold = Value(11551);
+Value           SpaceThreshold = Value(11551);
 
 // KingAttackWeights[PieceType] contains king attack weights by piece type
-constexpr int KingAttackWeights[PIECE_TYPE_NB] = {0, 0, 76, 46, 45, 14};
+int KingAttackWeights[PIECE_TYPE_NB] = {0, 0, 76, 46, 45, 14};
 
 // SafeCheck[PieceType][single/multiple] contains safe check bonus by piece type,
 // higher if multiple safe checks are possible for that piece type.
-constexpr int SafeCheck[][2] = {{}, {}, {805, 1292}, {650, 984}, {1071, 1886}, {730, 1128}};
+int SafeCheck[PIECE_TYPE_NB][2] = {{}, {}, {805, 1292}, {650, 984}, {1071, 1886}, {730, 1128}};
+
+// [SC:ontology] Coefficients of the king danger formula of Evaluation::king()
+enum {
+    KD_WEAK_RING,
+    KD_UNSAFE_CHECKS,
+    KD_BLOCKERS,
+    KD_KING_ATTACKS,
+    KD_FLANK_ATTACK,
+    KD_NO_QUEEN,
+    KD_KNIGHT_DEFENDER,
+    KD_SHELTER,
+    KD_FLANK_DEFENSE,
+    KD_OFFSET,
+    KD_NB
+};
+int KingDanger[KD_NB] = {183, 148, 98, 69, 3, 873, 100, 6, 4, 37};
 #define S(mg, eg) make_score(mg, eg)
 
 // MobilityBonus[PieceType-2][attacked] contains bonuses for middle and end game,
 // indexed by piece type and number of attacked squares in the mobility area.
-constexpr ScoreForClassical MobilityBonus[][32] = {
+ScoreForClassical MobilityBonus[][32] = {
   {S(-62, -79), S(-53, -57), S(-12, -31), S(-3, -17), S(3, 7), S(12, 13),  // Knight
    S(21, 16), S(28, 21), S(37, 26)},
   {S(-47, -59), S(-20, -25), S(14, -8), S(29, 12), S(39, 21), S(53, 40),  // Bishop
@@ -71,54 +94,54 @@ constexpr ScoreForClassical MobilityBonus[][32] = {
 
 // BishopPawns[distance from edge] contains a file-dependent penalty for pawns on
 // squares of the same color as our bishop.
-constexpr ScoreForClassical BishopPawns[int(FILE_NB) / 2] = {S(3, 8), S(3, 9), S(2, 7), S(3, 7)};
+ScoreForClassical BishopPawns[int(FILE_NB) / 2] = {S(3, 8), S(3, 9), S(2, 7), S(3, 7)};
 
 // KingProtector[knight/bishop] contains penalty for each distance unit to own king
-constexpr ScoreForClassical KingProtector[] = {S(9, 9), S(7, 9)};
+ScoreForClassical KingProtector[] = {S(9, 9), S(7, 9)};
 
 // Outpost[knight/bishop] contains bonuses for each knight or bishop occupying a
 // pawn protected square on rank 4 to 6 which is also safe from a pawn attack.
-constexpr ScoreForClassical Outpost[] = {S(54, 34), S(31, 25)};
+ScoreForClassical Outpost[] = {S(54, 34), S(31, 25)};
 
 // PassedRank[Rank] contains a bonus according to the rank of a passed pawn
-constexpr ScoreForClassical PassedRank[RANK_NB] = {S(0, 0),   S(2, 38),    S(15, 36),  S(22, 50),
+ScoreForClassical PassedRank[RANK_NB] = {S(0, 0),   S(2, 38),    S(15, 36),  S(22, 50),
                                                    S(64, 81), S(166, 184), S(284, 269)};
 
-constexpr ScoreForClassical RookOnClosedFile = S(10, 5);
-constexpr ScoreForClassical RookOnOpenFile[] = {S(18, 8), S(49, 26)};
+ScoreForClassical RookOnClosedFile = S(10, 5);
+ScoreForClassical RookOnOpenFile[] = {S(18, 8), S(49, 26)};
 
 // ThreatByMinor/ByRook[attacked PieceType] contains bonuses according to
 // which piece type attacks which one. Attacks on lesser pieces which are
 // pawn-defended are not considered.
-constexpr ScoreForClassical ThreatByMinor[PIECE_TYPE_NB] = {S(0, 0),   S(6, 37),    S(64, 50),
+ScoreForClassical ThreatByMinor[PIECE_TYPE_NB] = {S(0, 0),   S(6, 37),    S(64, 50),
                                                             S(82, 57), S(103, 130), S(81, 163)};
 
-constexpr ScoreForClassical ThreatByRook[PIECE_TYPE_NB] = {S(0, 0),   S(3, 44), S(36, 71),
+ScoreForClassical ThreatByRook[PIECE_TYPE_NB] = {S(0, 0),   S(3, 44), S(36, 71),
                                                            S(44, 59), S(0, 39), S(60, 39)};
 
-constexpr Value CorneredBishop = Value(50);
+Value CorneredBishop = Value(50);
 
 // Assorted bonuses and penalties
-constexpr ScoreForClassical UncontestedOutpost  = S(0, 10);
-constexpr ScoreForClassical BishopOnKingRing    = S(24, 0);
-constexpr ScoreForClassical BishopXRayPawns     = S(4, 5);
-constexpr ScoreForClassical FlankAttacks        = S(8, 0);
-constexpr ScoreForClassical Hanging             = S(72, 40);
-constexpr ScoreForClassical KnightOnQueen       = S(16, 11);
-constexpr ScoreForClassical LongDiagonalBishop  = S(45, 0);
-constexpr ScoreForClassical MinorBehindPawn     = S(18, 3);
-constexpr ScoreForClassical PassedFile          = S(13, 8);
-constexpr ScoreForClassical PawnlessFlank       = S(19, 97);
-constexpr ScoreForClassical ReachableOutpost    = S(33, 19);
-constexpr ScoreForClassical RestrictedPiece     = S(6, 7);
-constexpr ScoreForClassical RookOnKingRing      = S(16, 0);
-constexpr ScoreForClassical SliderOnQueen       = S(62, 21);
-constexpr ScoreForClassical ThreatByKing        = S(24, 87);
-constexpr ScoreForClassical ThreatByPawnPush    = S(48, 39);
-constexpr ScoreForClassical ThreatBySafePawn    = S(167, 99);
-constexpr ScoreForClassical TrappedRook         = S(55, 13);
-constexpr ScoreForClassical WeakQueenProtection = S(14, 0);
-constexpr ScoreForClassical WeakQueen           = S(57, 19);
+ScoreForClassical UncontestedOutpost  = S(0, 10);
+ScoreForClassical BishopOnKingRing    = S(24, 0);
+ScoreForClassical BishopXRayPawns     = S(4, 5);
+ScoreForClassical FlankAttacks        = S(8, 0);
+ScoreForClassical Hanging             = S(72, 40);
+ScoreForClassical KnightOnQueen       = S(16, 11);
+ScoreForClassical LongDiagonalBishop  = S(45, 0);
+ScoreForClassical MinorBehindPawn     = S(18, 3);
+ScoreForClassical PassedFile          = S(13, 8);
+ScoreForClassical PawnlessFlank       = S(19, 97);
+ScoreForClassical ReachableOutpost    = S(33, 19);
+ScoreForClassical RestrictedPiece     = S(6, 7);
+ScoreForClassical RookOnKingRing      = S(16, 0);
+ScoreForClassical SliderOnQueen       = S(62, 21);
+ScoreForClassical ThreatByKing        = S(24, 87);
+ScoreForClassical ThreatByPawnPush    = S(48, 39);
+ScoreForClassical ThreatBySafePawn    = S(167, 99);
+ScoreForClassical TrappedRook         = S(55, 13);
+ScoreForClassical WeakQueenProtection = S(14, 0);
+ScoreForClassical WeakQueen           = S(57, 19);
 #undef S
 
 // Evaluation class computes and stores attacks tables and other working data
@@ -456,18 +479,20 @@ ScoreForClassical Evaluation<T>::king() const {
     int kingFlankAttack  = popcount(b1) + popcount(b2);
     int kingFlankDefense = popcount(b3);
 
-    kingDanger += kingAttackersCount[Them] * kingAttackersWeight[Them]       // (~10 Elo)
-                + 183 * popcount(kingRing[Us] & weak)                        // (~15 Elo)
-                + 148 * popcount(unsafeChecks)                               // (~4 Elo)
-                + 98 * popcount(pos.blockers_for_king(Us))                   // (~2 Elo)
-                + 69 * kingAttacksCount[Them]                                // (~0.5 Elo)
-                + 3 * kingFlankAttack * kingFlankAttack / 8                  // (~0.5 Elo)
-                + mg_value(mobility[Them] - mobility[Us])                    // (~0.5 Elo)
-                - 873 * !pos.count<QUEEN>(Them)                              // (~24 Elo)
-                - 100 * bool(attackedBy[Us][KNIGHT] & attackedBy[Us][KING])  // (~5 Elo)
-                - 6 * mg_value(score) / 8                                    // (~8 Elo)
-                - 4 * kingFlankDefense                                       // (~5 Elo)
-                + 37;                                                        // (~0.5 Elo)
+    // [SC:ontology] coefficients from KingDanger[] (base values in the comments)
+    kingDanger += kingAttackersCount[Them] * kingAttackersWeight[Them]  // (~10 Elo)
+                + KingDanger[KD_WEAK_RING] * popcount(kingRing[Us] & weak)              // 183
+                + KingDanger[KD_UNSAFE_CHECKS] * popcount(unsafeChecks)                 // 148
+                + KingDanger[KD_BLOCKERS] * popcount(pos.blockers_for_king(Us))         // 98
+                + KingDanger[KD_KING_ATTACKS] * kingAttacksCount[Them]                  // 69
+                + KingDanger[KD_FLANK_ATTACK] * kingFlankAttack * kingFlankAttack / 8   // 3
+                + mg_value(mobility[Them] - mobility[Us])                              // (~0.5 Elo)
+                - KingDanger[KD_NO_QUEEN] * !pos.count<QUEEN>(Them)                     // 873
+                - KingDanger[KD_KNIGHT_DEFENDER]
+                    * bool(attackedBy[Us][KNIGHT] & attackedBy[Us][KING])               // 100
+                - KingDanger[KD_SHELTER] * mg_value(score) / 8                          // 6
+                - KingDanger[KD_FLANK_DEFENSE] * kingFlankDefense                       // 4
+                + KingDanger[KD_OFFSET];                                                // 37
 
     // Transform the kingDanger units into a Score, and subtract it from the evaluation
     if (kingDanger > 100)
@@ -934,6 +959,16 @@ Value Evaluation<T>::value() {
         score += apply_weights(spaceScore, SPACE_INDEX);
         // [SC:trace] the per-color score is already traced by the term function itself
     }
+    // [SC:ontology] Principles of the active chess school (none with the base ontology)
+    if (Ontology::has_principles())
+    {
+        const Ontology::EvalContext ctx{pos, pe, me, attackedBy, attackedBy2, kingRing, mobilityArea};
+        ScoreForClassical           school[COLOR_NB];
+        Ontology::evaluate_principles(ctx, school, T == TRACE);
+        score += apply_weights(school[WHITE] - school[BLACK], SCHOOL_INDEX);
+        if constexpr (T)
+            Trace::add(SCHOOL, school[WHITE], school[BLACK]);
+    }
 make_v:
     // Derive single value from mg and eg parts of score
     Value v = apply_weight<EG>(winnable(score), WINNABLE_INDEX);
@@ -1003,6 +1038,7 @@ std::string Eval::trace(Position& pos) {
     // Initialize the trace tables
     std::memset(Trace::scores, 0, sizeof(Trace::scores));
     std::memset(Trace::mobility_area_counts, 0, sizeof(Trace::mobility_area_counts));
+    Ontology::traceLog.clear();  // [SC:ontology]
 
     pos.this_thread()->bestValue = VALUE_ZERO;
     // Create evaluation object and compute value
@@ -1033,6 +1069,8 @@ Eval::TermSnapshot Eval::snapshot_terms(const Position& pos) {
     int               savedAreas[COLOR_NB][Trace::AREA_NB];
     std::memcpy(savedScores, Trace::scores, sizeof(savedScores));
     std::memcpy(savedAreas, Trace::mobility_area_counts, sizeof(savedAreas));
+    Ontology::TraceLog savedLog;  // [SC:ontology] principles of the root position
+    std::swap(savedLog, Ontology::traceLog);
 
     std::memset(Trace::scores, 0, sizeof(Trace::scores));
     std::memset(Trace::mobility_area_counts, 0, sizeof(Trace::mobility_area_counts));
@@ -1043,7 +1081,121 @@ Eval::TermSnapshot Eval::snapshot_terms(const Position& pos) {
 
     std::memcpy(Trace::scores, savedScores, sizeof(savedScores));
     std::memcpy(Trace::mobility_area_counts, savedAreas, sizeof(savedAreas));
+    std::swap(Ontology::traceLog, savedLog);
     return snap;
 }
 // [SC:trace] end
+
+// [SC:ontology] Attaches the constants of the generic part of the evaluation to the concepts of
+// the base ontology. Names and labels are the words of the .ont files ("param Outpost[knight]").
+void Eval::register_parameters() {
+    using Ontology::ParamKind;
+    using L = std::vector<std::string>;
+    auto score = [](const char* name, const char* concept_, ScoreForClassical* d, int n, L labels,
+                    const char* doc) {
+        Ontology::Parameter p;
+        p.name      = name;
+        p.conceptId = concept_;
+        p.kind      = ParamKind::Score;
+        p.data      = d;
+        p.size      = n;
+        p.labels    = std::move(labels);
+        p.doc       = doc;
+        Ontology::add_parameter(std::move(p));
+    };
+    auto integer = [](const char* name, const char* concept_, int* d, int n, L labels,
+                      const char* doc) {
+        Ontology::Parameter p;
+        p.name      = name;
+        p.conceptId = concept_;
+        p.kind      = ParamKind::Int;
+        p.data      = d;
+        p.size      = n;
+        p.labels    = std::move(labels);
+        p.doc       = doc;
+        Ontology::add_parameter(std::move(p));
+    };
+    const L pieces = {"none", "pawn", "knight", "bishop", "rook", "queen"};
+    const L minors = {"knight", "bishop"};
+    auto    counts = [](int n) {
+        L l;
+        for (int i = 0; i < n; ++i)
+            l.push_back(std::to_string(i));
+        return l;
+    };
+
+    // Pawn structure > Passed pawns
+    score("PassedRank", "PassedPawns", PassedRank, RANK_NB,
+          {"rank1", "rank2", "rank3", "rank4", "rank5", "rank6", "rank7", "rank8"},
+          "bonus of a passed pawn by relative rank");
+    score("PassedFile", "PassedPawns", &PassedFile, 1, {},
+          "penalty per file of distance from the edge");
+    // Minor pieces
+    score("Outpost", "MinorPieces", Outpost, 2, minors, "piece on a protected outpost (ranks 4-6)");
+    score("KingProtector", "MinorPieces", KingProtector, 2, minors,
+          "penalty per unit of distance from the own king");
+    score("MinorBehindPawn", "MinorPieces", &MinorBehindPawn, 1, {},
+          "knight or bishop shielded by a pawn");
+    score("ReachableOutpost", "Knights", &ReachableOutpost, 1, {},
+          "knight that can reach an outpost");
+    score("UncontestedOutpost", "Knights", &UncontestedOutpost, 1, {},
+          "side outpost without targets: bonus per pawn of that flank");
+    score("BishopPawns", "Bishops", BishopPawns, 4, {"a_h", "b_g", "c_f", "d_e"},
+          "penalty per own pawn on the bishop's colour, by file of the bishop");
+    score("BishopXRayPawns", "Bishops", &BishopXRayPawns, 1, {}, "penalty per enemy pawn x-rayed");
+    score("LongDiagonalBishop", "Bishops", &LongDiagonalBishop, 1, {},
+          "bishop seeing both center squares of a long diagonal");
+    score("BishopOnKingRing", "Bishops", &BishopOnKingRing, 1, {},
+          "bishop aiming at the enemy king ring through pawns");
+    integer("CorneredBishop", "Bishops", &CorneredBishop, 1, {},
+            "Chess960 bishop cornered by an own pawn (x3 / x4)");
+    // Major pieces
+    score("RookOnOpenFile", "Rooks", RookOnOpenFile, 2, {"semiopen", "open"},
+          "rook on a file without own pawns (semi-open / open)");
+    score("RookOnClosedFile", "Rooks", &RookOnClosedFile, 1, {},
+          "penalty for a rook behind a blocked own pawn");
+    score("TrappedRook", "Rooks", &TrappedRook, 1, {}, "rook trapped by its own king (x2 uncastled)");
+    score("RookOnKingRing", "Rooks", &RookOnKingRing, 1, {}, "rook on a file of the enemy king ring");
+    score("WeakQueen", "Queens", &WeakQueen, 1, {}, "queen exposed to a pin or a discovered attack");
+    // Mobility
+    score("MobilityBonus.Knight", "Mobility", MobilityBonus[0], 9, counts(9),
+          "knight mobility by number of safe squares");
+    score("MobilityBonus.Bishop", "Mobility", MobilityBonus[1], 14, counts(14),
+          "bishop mobility by number of safe squares");
+    score("MobilityBonus.Rook", "Mobility", MobilityBonus[2], 15, counts(15),
+          "rook mobility by number of safe squares");
+    score("MobilityBonus.Queen", "Mobility", MobilityBonus[3], 28, counts(28),
+          "queen mobility by number of safe squares");
+    // King safety
+    integer("KingAttackWeights", "KingSafety", KingAttackWeights, PIECE_TYPE_NB - 2, pieces,
+            "king danger units per attacker, by piece type");
+    integer("SafeCheck", "KingSafety", &SafeCheck[0][0], 2 * (PIECE_TYPE_NB - 2),
+            {"none", "none_multi", "pawn", "pawn_multi", "knight", "knight_multi", "bishop",
+             "bishop_multi", "rook", "rook_multi", "queen", "queen_multi"},
+            "king danger units of a safe check (one / several)");
+    integer("KingDanger", "KingSafety", KingDanger, KD_NB,
+            {"weak_ring", "unsafe_checks", "blockers", "king_attacks", "flank_attack", "no_queen",
+             "knight_defender", "shelter", "flank_defense", "offset"},
+            "coefficients of the king danger formula");
+    score("PawnlessFlank", "KingSafety", &PawnlessFlank, 1, {}, "king on a flank without pawns");
+    score("FlankAttacks", "KingSafety", &FlankAttacks, 1, {}, "per attack on the king flank");
+    // Threats
+    score("ThreatByMinor", "Threats", ThreatByMinor, PIECE_TYPE_NB - 2, pieces,
+          "minor piece attacking a unit, by attacked type");
+    score("ThreatByRook", "Threats", ThreatByRook, PIECE_TYPE_NB - 2, pieces,
+          "rook attacking a weak unit, by attacked type");
+    score("ThreatByKing", "Threats", &ThreatByKing, 1, {}, "king attacking a weak unit");
+    score("Hanging", "Threats", &Hanging, 1, {}, "weak unit left undefended");
+    score("WeakQueenProtection", "Threats", &WeakQueenProtection, 1, {},
+          "weak unit defended only by the queen");
+    score("RestrictedPiece", "Threats", &RestrictedPiece, 1, {}, "square denied to enemy pieces");
+    score("ThreatBySafePawn", "Threats", &ThreatBySafePawn, 1, {}, "safe pawn attacking a piece");
+    score("ThreatByPawnPush", "Threats", &ThreatByPawnPush, 1, {},
+          "pawn push threatening a piece");
+    score("KnightOnQueen", "Threats", &KnightOnQueen, 1, {}, "knight threat against the queen");
+    score("SliderOnQueen", "Threats", &SliderOnQueen, 1, {}, "slider threat against the queen");
+    // Space
+    integer("SpaceThreshold", "Space", &SpaceThreshold, 1, {},
+            "non-pawn material below which space is not evaluated");
+}
 }  // namespace Alexander

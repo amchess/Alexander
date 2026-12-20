@@ -27,6 +27,7 @@ enum Term {
     SPACE,
     WINNABLE,
     TOTAL,
+    SCHOOL,  // [SC:ontology] principles of the active chess school
     TERM_NB
 };
 

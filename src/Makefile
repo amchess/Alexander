@@ -86,6 +86,7 @@ SRCS = attacks.cpp benchmark.cpp bitbase.cpp bitboard.cpp endgame.cpp evaluate.c
 	handicap/trace/imbalances.cpp handicap/trace/pawns_element.cpp handicap/trace/passed_pawns.cpp \
 	handicap/trace/knights.cpp handicap/trace/bishops.cpp handicap/trace/major_pieces.cpp handicap/trace/king_safety_and_threats.cpp \
 	handicap/trace/mobility.cpp handicap/trace/space.cpp handicap/trace/winnable.cpp handicap/trace/makogonov.cpp handicap/trace/legal_moves.cpp handicap/trace/plans.cpp handicap/trace/verdict.cpp \
+	ontology/ontology.cpp ontology/ont_features.cpp \
 	main.cpp material.cpp misc.cpp movegen.cpp movepick.cpp pawns.cpp position.cpp psqt.cpp \
 	search.cpp thread.cpp timeman.cpp tt.cpp uci.cpp ucioption.cpp tune.cpp syzygy/tbprobe.cpp \
 	learn/learn.cpp mcts/montecarlo.cpp \
@@ -104,6 +105,7 @@ HEADERS = attacks.h benchmark.h bitboard.h endgame.h evaluate.h \
 		handicap/trace/imbalances.h handicap/trace/pawns_element.h handicap/trace/passed_pawns.h \
 		handicap/trace/knights.h handicap/trace/bishops.h handicap/trace/major_pieces.h handicap/trace/king_safety_and_threats.h \
 		handicap/trace/mobility.h handicap/trace/space.h handicap/trace/winnable.h handicap/trace/makogonov.h handicap/trace/legal_moves.h handicap/trace/plans.h handicap/trace/verdict.h \
+		ontology/ontology.h \
 		material.h misc.h movegen.h movepick.h history.h pawns.h position.h psqt.h \
 		search.h syzygy/tbprobe.h thread.h thread_native.h timeman.h \
 		tt.h tune.h types.h uci.h ucioption.h perft.h engine.h score.h numa.h memory.h shm.h shm_unix.h \
@@ -117,7 +119,7 @@ HEADERS = attacks.h benchmark.h bitboard.h endgame.h evaluate.h \
 
 OBJS = $(notdir $(SRCS:.cpp=.o))
 
-VPATH = mcts:syzygy:book:book/polyglot:book/ctg:learn:shashin:livebook:livebook/analysis:livebook/json:wdl:handicap:handicap/trace
+VPATH = mcts:syzygy:book:book/polyglot:book/ctg:learn:shashin:livebook:livebook/analysis:livebook/json:wdl:handicap:handicap/trace:ontology
 
 ### ==========================================================================
 ### Section 2. High-level Configuration
@@ -1228,12 +1230,12 @@ clean: objclean profileclean universalclean
 
 # clean binaries and objects
 objclean:
-	@rm -f alexander alexander.exe *.o ./syzygy/*.o ./book/*.o ./book/polyglot/*.o ./book/ctg/*.o ./learn/*.o ./livebook/*.o ./livebook/analysis/*.o ./livebook/json/*.o ./shashin/*.o ./wdl/*.o ./handicap/*.o ./handicap/trace/*.o $(BUILD_SHA_FILE) $(BUILD_DATE_FILE) $(BUILD_DIFFINDEX_FILE)
+	@rm -f alexander alexander.exe *.o ./syzygy/*.o ./book/*.o ./book/polyglot/*.o ./book/ctg/*.o ./learn/*.o ./livebook/*.o ./livebook/analysis/*.o ./livebook/json/*.o ./shashin/*.o ./wdl/*.o ./handicap/*.o ./handicap/trace/*.o ./ontology/*.o $(BUILD_SHA_FILE) $(BUILD_DATE_FILE) $(BUILD_DIFFINDEX_FILE)
 
 # clean auxiliary profiling files
 profileclean:
 	@rm -rf profdir
-	@rm -f bench.txt *.gcda *.gcno ./syzygy/*.gcda ./book/*.gcda ./book/polyglot/*.gcda ./book/ctg/*.gcda ./learn/*.gcda ./livebook/*.gcda ./livebook/analysis/*.gcda ./shashin/*.gcda ./wdl/*.gcda ./handicap/*.gcda ./handicap/trace/*.gcda *.s PGOBENCH.out
+	@rm -f bench.txt *.gcda *.gcno ./syzygy/*.gcda ./book/*.gcda ./book/polyglot/*.gcda ./book/ctg/*.gcda ./learn/*.gcda ./livebook/*.gcda ./livebook/analysis/*.gcda ./shashin/*.gcda ./wdl/*.gcda ./handicap/*.gcda ./handicap/trace/*.gcda ./ontology/*.gcda *.s PGOBENCH.out
 	@rm -f alexander.profdata *.profraw
 	@rm -f alexander.*args*
 	@rm -f alexander.*lt*

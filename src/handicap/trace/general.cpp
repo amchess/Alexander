@@ -16,7 +16,8 @@ namespace {
 // already phase-weighted, so its MG and EG halves cannot be compared with each other).
 constexpr int EvalTerms[] = {Trace::MATERIAL, Trace::IMBALANCE, PAWN,           KNIGHT,
                              BISHOP,          ROOK,             QUEEN,          Trace::MOBILITY,
-                             KING,            Trace::THREAT,    Trace::PASSED, Trace::SPACE};
+                             KING,            Trace::THREAT,    Trace::PASSED, Trace::SPACE,
+                             Trace::SCHOOL};  // [SC:ontology]
 
 // Unweighted sum of the MG and EG halves of all the terms, White point of view
 ScoreForClassical raw_total() {
@@ -138,6 +139,7 @@ std::string generate_main_table(const Position& pos) {
     ss << print_row("King Safety", KING);
     ss << print_row("Threats", Trace::THREAT);
     ss << print_row("Space", Trace::SPACE);
+    ss << print_row("School", Trace::SCHOOL);  // [SC:ontology] principles of the chess school
     ss << "   +------------------+-------------+-------------+-------------+\n";
 
     const ScoreForClassical t_tot = raw_total();

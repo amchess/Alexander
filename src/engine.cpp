@@ -46,6 +46,7 @@
 #include "learn/learn.h"      //learning
 #include "book/book.h"        //book management
 #include "mcts/montecarlo.h"  //mcts
+#include "ontology/ontology.h"  // [SC:ontology]
 
 namespace Alexander {
 //for classical
@@ -169,6 +170,13 @@ Engine::Engine(std::optional<std::filesystem::path> path) :
 
     options.add("Avatar File", Option("", [](const Option& o) {
                     Eval::loadAvatar(o);
+                    return std::nullopt;
+                }));
+
+    // [SC:ontology] Chess school: "base" (the base ontology, i.e. the original evaluation) or the
+    // path of a .ont file that specialises/extends it (see doc/ChessSchoolOntology.md)
+    options.add("Chess School", Option("base", [](const Option& o) {
+                    Ontology::load_school(o);
                     return std::nullopt;
                 }));
 
