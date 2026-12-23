@@ -151,7 +151,7 @@ Elo range     | Handicapped Depth |
 #### Simulate human blunders
 If enabled, the engine not only simulates the thought process of a player of a certain level but also the mistakes he can make. Without an avatar file, or with one without a blunder profile, these mistakes depend only on the Elo (*UCI_Elo*): they become more frequent the lower the player's Elo rating. This is the handicap mode implemented by Stockfish, but when combined with the previous options that simulate a player's thinking system, it truly approximates a "human avatar".
 
-With an avatar file that has a blunder profile (see *Blunder profile of the avatar* under *Avatar File*), the mistakes are those of that player instead: their size depends on the phase of the game and on the Shashin zone of the position, as measured in his own games, and with *Handicapped Depth* the search gets the extra plies of the profile. So the avatar errs where and as much as the player, not as a generic player of his Elo. *UCI_LimitStrength* must be on too; with *Simulate human blunders* off the profile is not used and the avatar plays exactly as without it.
+With an avatar file that has a blunder profile (see *Blunder profile of the avatar* under *Avatar File*), the mistakes are those of that player instead: as often as he makes them and of the same size, by the phase of the game and the Shashin zone of the position, as measured in his own games (*Errors* lines, chosen at the root); or, with the older *Blunders* lines, an error added to the evaluation whose size depends on the phase and the zone, and with *Handicapped Depth* the extra plies of the profile. So the avatar errs where and as much as the player, not as a generic player of his Elo. *UCI_LimitStrength* must be on too; with *Simulate human blunders* off the profile is not used and the avatar plays exactly as without it.
 
 #### Avatar File
 A file in .avt format with a player profile. You can edit this file containing the weights of Stockfish's classic evaluation terms, from 0 to 100, but with a private tool, we can generate these values to simulate a real player.
@@ -166,7 +166,48 @@ Examples:
 [Avatar](examples/Avatar.avt)
 
 ##### Blunder profile of the avatar
-The avatar file can also tell where and how much its player errs. Optional lines, values from 0 to 100:
+The avatar file can also tell where, how often and how much its player errs. Two kinds of optional lines.
+
+**Errors chosen at the root** (from this version):
+
+```
+Errors(<phase>,<zone>)=<inaccuracies>,<mistakes>,<blunders>,<zones>    phase: opening, middlegame, endgame; zone: Petrosian, Capablanca, Tal
+```
+
+For every phase and zone group, the errors of the player every 100 moves that lose one Shashin zone against the
+best move (inaccuracies, `?!` in the card of the avatar analyzer), two (mistakes, `?`) and three or more
+(blunders, `??`), together at most 100, and the zones that one of his blunders loses on average (3 to 12; 3 when
+missing). With *UCI_LimitStrength* and *Simulate human blunders* on, the avatar errs as often and as much as the
+player:
+
+- before the search of a move played in a game (not an analysis: *go infinite*, *depth*, *nodes* or *mate*
+  never err; nor the first four moves, which are theory), it draws whether the move may be an error, with the
+  highest rate of the phase of the position;
+- that search gives every legal move its score up to the depth a player of its Elo calculates (2 plies at
+  1320 Elo, 6 from 2250, 8 from 2750: MultiPV on all of them, up to 64), what he saw; then it goes on only with
+  the 8 moves that looked best there, the ones he would consider, to know what they really give (the GUI
+  still gets the lines of the *MultiPV* option);
+- after it, with the rate of the zone of the best move (so that each zone group errs at its own rate) and the
+  shares of the three kinds, the move may be an error: a move that loses as many zones as the kind drawn (a
+  blunder: as many as the player's on average), more often one that looked better at the player's depth, and a
+  blunder only if it looked at most 30 points of win probability worse there than the move that looked best.
+  When no move gives the kind drawn, the nearest kind that has one; when no move loses a zone, no error.
+
+The evaluation gets no noise, and without these lines the search is the one of Alexander 10 (same bench). The
+zones are those of the analyzer: the win probability of the WDL model, (win + draw / 2), Petrosian up to 24, Tal
+above 75. The private tool calibrates the rates on the errors of the player in his games (his rates, less the
+errors the avatar makes by itself, checked by making it play). When it reads them, the engine writes
+`info string Avatar blunder profile loaded: the errors of the player, chosen at the root (used with Simulate human blunders)`.
+
+For example, a player of 2300 Elo who errs most in the middlegame (one line per cell):
+
+```
+Errors(opening,Capablanca)=5.1,0.4,0.3,4.0
+Errors(middlegame,Capablanca)=8.6,1.9,3.5,4.4
+Errors(endgame,Capablanca)=4.2,1.0,1.6,4.6
+```
+
+**Errors added to the evaluation** (from Alexander 9.4), values from 0 to 100:
 
 ```
 Blunders(<phase>,<zone>)=<centipawns>     phase: opening, middlegame, endgame; zone: Petrosian, Capablanca, Tal
@@ -178,9 +219,11 @@ whose standard deviation is the value of its cell (larger in complex positions),
 from the Elo. The phase is the Smirnov index material² / (3 × (plies + 1)) (pawn 1, knight and bishop 3, rook 5,
 queen 9): opening from 40, middlegame from 10, endgame below 10. The zone comes from the win probability of the
 side to move: Petrosian up to 24, Tal above 75, Capablanca between. *Blunders(depth)* adds plies to the Handicapped
-Depth, since the strength then comes from these errors. The private tool calibrates the values on the errors of the
-player in his games. An avatar file without these lines plays exactly as before, and the versions of Alexander
-without the profile ignore the lines. When it reads a profile, the engine writes
+Depth, since the strength then comes from these errors. The search absorbs most of these errors: with long times
+per move the avatar errs less than the player, and the *Errors* lines take their place (with both, the *Errors*
+lines are used). The private tool calibrates the values on the errors of the player in his games. An avatar file
+without these lines plays exactly as before, and the versions of Alexander without the profile ignore the lines.
+When it reads a profile, the engine writes
 `info string Avatar blunder profile loaded (used with Simulate human blunders)`.
 
 For example, the profile of a club player of 1858 Elo, calibrated on 127 classical games, who errs more than the

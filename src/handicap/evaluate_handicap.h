@@ -185,6 +185,60 @@ struct BlunderProfile {
 inline BlunderProfile blunderProfile;
 // Plies to add to the Handicapped Depth: those of the profile when it is in use, otherwise 0
 int blunder_profile_extra_depth();
+BlunderPhase blunder_phase(const Position& pos);  // phase of a position, as the avatar analyzer
+BlunderZone  blunder_zone(uint8_t wp);            // zone group of a win probability (0-100)
+
+// Errors of the player chosen at the root: optional lines of the .avt file, in place of the Blunders lines
+//   Errors(<phase>,<zone>)=<inaccuracies>,<mistakes>,<blunders>,<zones>
+// for every phase and zone group of the Blunders lines: the errors of the player every 100 moves that lose
+// one Shashin zone against the best move (inaccuracies, ?! in the card), two (mistakes, ?) and three or more
+// (blunders, ?? in the card), and the zones that one of his blunders loses on average (3 or more), as the
+// avatar analyzer measures them in his annotated games. With
+// UCI_LimitStrength and "Simulate human blunders" the avatar errs as often and as much: before a search it
+// draws whether the move may be an error (with the highest rate of the phase of the position); that search
+// gives every legal move its score up to the depth a player of its Elo calculates, then searches deeper only
+// the moves that looked best there, the ones he would consider (MultiPV on them, shown as one line); after it,
+// with the rate of the
+// zone of the best move and the shares of the three kinds, it plays a move that loses that many zones, more
+// often one that looked good at the depth a player of its Elo calculates (a blunder only if it did). The
+// evaluation gets no noise. An avatar with Blunders lines and no Errors lines plays as before.
+enum HumanErrorKind {
+    HUMAN_ERROR_NONE,
+    HUMAN_ERROR_INACCURACY,  // ?!  one zone
+    HUMAN_ERROR_MISTAKE,     // ?   two zones
+    HUMAN_ERROR_BLUNDER,     // ??  three zones or more
+    HUMAN_ERROR_KIND_NB
+};
+struct HumanErrorProfile {
+    bool   active                                         = false;
+    double rate[BLUNDER_PHASE_NB][BLUNDER_ZONE_NB][3]     = {};  // every 100 moves: ?!, ?, ??
+    double blunderZones[BLUNDER_PHASE_NB][BLUNDER_ZONE_NB] = {};  // zones lost by a ?? on average
+};
+inline HumanErrorProfile humanErrorProfile;
+struct HumanErrorChoice {
+    HumanErrorKind kind        = HUMAN_ERROR_NONE;
+    int            targetZones = 0;  // zones the error loses: 1, 2, or those of a ??
+};
+constexpr int HUMAN_ERROR_MIN_PLY   = 8;   // the first four moves are theory, as in the avatar analyzer
+constexpr int HUMAN_ERROR_MAX_LINES = 64;  // MultiPV of a search that may end with an error, up to the depth
+                                           // of the player
+constexpr int HUMAN_ERROR_CANDIDATES = 8;  // then the moves he considers (the best at his depth), searched on
+// A blunder (three zones or more) is played only if, at the depth the player calculates, its win probability
+// was at most this many points below the move that looked best there: he did not see it
+constexpr int HUMAN_ERROR_PLAUSIBLE_POINTS = 30;
+// Temperature, in points of win probability at that depth, of the choice among the moves of the kind drawn:
+// a move that looked 10 points worse is chosen e^-2 times as often
+constexpr double HUMAN_ERROR_TEMPERATURE = 5.0;
+
+bool             human_errors_active();
+bool             human_error_candidate(const Position& pos);  // drawn before the search
+HumanErrorChoice human_error_draw(const Position& pos, Value bestScore);  // drawn after it
+int              human_error_shallow_depth();  // the depth a player of the Elo calculates
+double           human_error_random();         // uniform in [0, 1)
+// Win probability of the side to move in half points (0-200: 2 * win + draw of the WDL model), the value
+// that the avatar analyzer reads from "wdl" ((win + draw / 2) / 1000), and its Shashin zone (1-13)
+int half_win_probability(Value v, const Position& pos);
+int shashin_zone_number(int halfWinProbability);
 
 void   loadAvatar(const std::string& fname);  //avatar
 void   initHandicapMode(const OptionsMap&);   //handicap mode

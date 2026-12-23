@@ -167,6 +167,10 @@ struct RootMove {
     int         selDepth           = 0;
     int         tbRank             = 0;
     Value       tbScore            = 0;  // for windows build
+    // [avatar] A search that may end with an error of the player (Eval::human_error_candidate()) scores
+    // every move: at its last completed iteration, and at the depth a player of its Elo calculates
+    Value       humanScore   = -VALUE_INFINITE;
+    Value       shallowScore = -VALUE_INFINITE;
     RootPVMoves pv, previousPV;
 };
 
@@ -293,6 +297,8 @@ class SearchManager: public ISearchManager {
     Value                bestPreviousScore;
     Value                bestPreviousAverageScore;
     bool                 stopOnPonderhit;
+    // [avatar] This search may end with an error of the player: MultiPV on every move
+    bool                 humanErrorCandidate = false;
 
     const UpdateContext& updates;
 };

@@ -506,6 +506,108 @@ ShashinManager& Worker::getShashinManager() { return *shashinManager; }
 ShashinManager& Worker::getShashinManagerOpp() { return *shashinManagerOpp; }  // [SC 43-dev-C]
 
 //for classical: no network to replicate
+namespace {
+
+// [avatar] The error of the player at the end of a search that scored the moves (the draw of
+// Eval::human_error_candidate() before it): with the rate of the zone of the best move, Eval::human_error_draw()
+// says whether this move is an error and of which kind; it then goes to the front among the moves that lose as
+// many Shashin zones against the best one (?! one, ? two, ?? those of the player's blunders), more often those
+// that looked better at the depth the player calculates; a blunder only if it looked good there. When no move
+// gives the kind drawn, the nearest kind that has one. False: no error, the best move stays.
+bool pick_human_error(const Position& pos, Search::RootMoves& rootMoves) {
+    // The scores of the last completed iteration: every move at the same depth
+    usize best = rootMoves.size();
+    for (usize i = 0; i < rootMoves.size(); ++i)
+        if (rootMoves[i].humanScore != -VALUE_INFINITE
+            && (best == rootMoves.size() || rootMoves[i].humanScore > rootMoves[best].humanScore))
+            best = i;
+    if (best == rootMoves.size())
+        return false;
+
+    const Eval::HumanErrorChoice choice = Eval::human_error_draw(pos, rootMoves[best].humanScore);
+    if (choice.kind == Eval::HUMAN_ERROR_NONE)
+        return false;
+
+    const int bestZone =
+      Eval::shashin_zone_number(Eval::half_win_probability(rootMoves[best].humanScore, pos));
+
+    // What the player saw: the win probability of every move at the depth he calculates
+    struct Candidate {
+        usize index;
+        int   zones;    // Shashin zones lost against the best move
+        int   shallow;  // half points of win probability at the depth of the player
+    };
+    std::vector<Candidate> moves;
+    int                    topShallow = 0;
+    for (usize i = 0; i < rootMoves.size(); ++i)
+    {
+        const Search::RootMove& rm = rootMoves[i];
+        if (rm.humanScore == -VALUE_INFINITE)
+            continue;
+        const Value seen = rm.shallowScore != -VALUE_INFINITE ? rm.shallowScore : rm.humanScore;
+        const int   shallow = Eval::half_win_probability(seen, pos);
+        topShallow          = std::max(topShallow, shallow);
+        if (i != best)
+            moves.push_back(
+              {i, bestZone - Eval::shashin_zone_number(Eval::half_win_probability(rm.humanScore, pos)),
+               shallow});
+    }
+
+    // The kind drawn, otherwise the nearest one that a plausible move gives
+    static constexpr int order[Eval::HUMAN_ERROR_KIND_NB][3] = {
+      {0, 0, 0}, {1, 2, 3}, {2, 1, 3}, {3, 2, 1}};
+    for (const int kind : order[choice.kind])
+    {
+        std::vector<Candidate> found;
+        int                    nearest = std::numeric_limits<int>::max();
+        for (const Candidate& c : moves)
+        {
+            if (kind == 3 && c.shallow < topShallow - 2 * Eval::HUMAN_ERROR_PLAUSIBLE_POINTS)
+                continue;  // he would have seen that it loses
+            if (kind == 3 ? c.zones < 3 : c.zones != kind)
+                continue;
+            // A ??: the moves that lose as many zones as the ?? of the player, or the nearest
+            const int distance = kind == 3 ? std::abs(c.zones - std::max(3, choice.targetZones)) : 0;
+            if (distance < nearest)
+            {
+                nearest = distance;
+                found.clear();
+            }
+            if (distance == nearest)
+                found.push_back(c);
+        }
+        if (found.empty())
+            continue;
+
+        // More often the moves that looked better
+        std::vector<double> weights;
+        double              total = 0.0;
+        for (const Candidate& c : found)
+        {
+            weights.push_back(
+              std::exp((c.shallow - topShallow) / (2.0 * Eval::HUMAN_ERROR_TEMPERATURE)));
+            total += weights.back();
+        }
+        double u      = Eval::human_error_random() * total;
+        usize  chosen = found.back().index;
+        for (usize j = 0; j < found.size(); ++j)
+            if ((u -= weights[j]) < 0.0)
+            {
+                chosen = found[j].index;
+                break;
+            }
+
+        std::swap(rootMoves[0], rootMoves[chosen]);
+        Search::RootMove& rm = rootMoves[0];
+        rm.score = rm.uciScore = rm.humanScore;
+        rm.unset_inexact();
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
 void Search::Worker::start_searching() {
 
     // [SC] Shashin roles. One thread, the root analyst, follows the WDL zone of its own
@@ -559,6 +661,7 @@ void Search::Worker::start_searching() {
                             main_manager()->originalTimeAdjust);
     tt.new_search();
     main_manager()->updates.onStart();
+    main_manager()->humanErrorCandidate = false;
 
     enabledLearningProbe = false;
     useLearning          = true;
@@ -679,6 +782,13 @@ void Search::Worker::start_searching() {
             if (bool(options["MCTS by Shashin"]))
                 MCTS.new_search(rootPos, size_t(int(options["Hash"])));
 
+            // [avatar] Errors of the player chosen at the root (Errors lines of the avatar): a move
+            // played in a game (not an analysis) may be one; then the search scores the moves
+            main_manager()->humanErrorCandidate =
+              rootMoves.size() > 1
+              && !(limits.infinite || limits.mate || limits.depth || limits.nodes || limits.perft)
+              && Eval::human_error_candidate(rootPos);
+
             threads.start_searching();
             uciPvSent = iterative_deepening();
         }
@@ -695,9 +805,16 @@ void Search::Worker::start_searching() {
         Worker* bestThread = this;
         //no Skill: Alexander has its own handicap mode
 
-        // [SC:mcts] When the main thread searched with MCTS the move comes from the tree
-        if (!limits.depth && !bookMove && !mctsRoot)
+        // [SC:mcts] When the main thread searched with MCTS the move comes from the tree.
+        // [avatar] A search that may end with an error of the player is the one of the main
+        // thread, which scored the moves
+        if (!limits.depth && !bookMove && !mctsRoot && !main_manager()->humanErrorCandidate)
             bestThread = threads.get_best_thread()->worker.get();
+
+        // [avatar] The error of the player, when this move is one: it goes to the front
+        if (main_manager()->humanErrorCandidate && !bookMove && !mctsRoot
+            && pick_human_error(rootPos, rootMoves))
+            uciPvSent = false;
 
         main_manager()->bestPreviousScore        = bestThread->rootMoves[0].score;
         main_manager()->bestPreviousAverageScore = bestThread->rootMoves[0].averageScore;
@@ -830,6 +947,15 @@ bool Search::Worker::iterative_deepening() {
     //no Skill: Alexander has its own handicap mode
 
     multiPV = std::min(multiPV, rootMoves.size());
+
+    // [avatar] A search that may end with an error of the player scores every move (the GUI still
+    // gets the lines of the MultiPV option) up to the depth that a player of its Elo calculates
+    // (Eval::human_error_shallow_depth()), what he saw; then only the moves that looked best there,
+    // those he would consider, deeper: what they really give
+    const bool  humanErrorSearch  = mainThread && mainThread->humanErrorCandidate;
+    const Depth humanShallowDepth = humanErrorSearch ? Eval::human_error_shallow_depth() : 0;
+    if (humanErrorSearch)
+        multiPV = std::min(rootMoves.size(), usize(Eval::HUMAN_ERROR_MAX_LINES));
 
     int  searchAgainCounter = 0;
     bool uciPvSent          = false;
@@ -1102,6 +1228,25 @@ bool Search::Worker::iterative_deepening() {
         if (!threads.stop)
         {
             completedDepth = rootDepth;  // [SC] learning + MCTS
+
+            // [avatar] Every move scored at the same depth; at the depth of the player, the moves he
+            // would consider go on (MultiPV sorted them: the best at that depth first)
+            if (humanErrorSearch)
+            {
+                for (usize i = 0; i < multiPV; ++i)
+                {
+                    rootMoves[i].humanScore = rootMoves[i].score;
+                    if (rootDepth <= humanShallowDepth)
+                        rootMoves[i].shallowScore = rootMoves[i].score;
+                }
+                if (rootDepth == humanShallowDepth
+                    && rootMoves.size() > usize(Eval::HUMAN_ERROR_CANDIDATES))
+                {
+                    rootMoves.erase(rootMoves.begin() + Eval::HUMAN_ERROR_CANDIDATES,
+                                    rootMoves.end());
+                    multiPV = rootMoves.size();
+                }
+            }
 
             // [SC] A helper that analyses the root follows the WDL zone of its own search
             // after every completed iteration (for the main thread output_pv() does it)
