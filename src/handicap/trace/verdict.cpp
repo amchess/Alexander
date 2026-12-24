@@ -222,6 +222,24 @@ std::string material_sentence(const Position& pos, Color us) {
          + " in classical points): a material imbalance.";
 }
 
+// The material balance in a few words, for IN A NUTSHELL: "you have a pawn for a bishop", "" when level
+std::string material_short(const Position& pos, Color us) {
+    std::string s = material_sentence(pos, us);
+    if (s == "Material is level.")
+        return "";
+    for (const char* cut : {" (", ":"})
+    {
+        const size_t k = s.find(cut);
+        if (k != std::string::npos)
+            s = s.substr(0, k);
+    }
+    if (!s.empty() && s.back() == '.')
+        s.pop_back();
+    if (!s.empty())
+        s[0] = char(std::tolower(s[0]));
+    return s;
+}
+
 // Net value of a term for 'c' (phase interpolated), cp
 int term_cp(const Position& pos, int term, Color c, int phase) {
     const int v = Trace::Helpers::interpolate(Trace::scores[term][WHITE] - Trace::scores[term][BLACK],
@@ -314,6 +332,85 @@ std::string compose_verdict(Position&          pos,
       noPieces || (endgame && !pos.pieces(QUEEN) && popcount(pos.pieces() & ~pos.pieces(PAWN, KING)) <= 4);
     auto cp = [&](Value v) { return UCIEngine::to_cp(v, pos); };
 
+    // The kings, judged once: KING SAFETY, TRADES and IN A NUTSHELL say the same thing about them
+    auto shield = [&](Color c) {
+        const Square   ksq         = pos.square<KING>(c);
+        int            missing     = 0;
+        const Bitboard shieldRanks = c == WHITE ? (Rank2BB | Rank3BB) : (Rank7BB | Rank6BB);
+        for (int fl = std::max(0, int(file_of(ksq)) - 1); fl <= std::min(7, int(file_of(ksq)) + 1); ++fl)
+            missing += !(pos.pieces(c, PAWN) & file_bb(File(fl)) & shieldRanks);
+        return missing;
+    };
+    auto ring = [&](Color c) {
+        int      n = 0;
+        Bitboard r = attacks_bb<KING>(pos.square<KING>(c)) | pos.square<KING>(c);
+        while (r)
+            n += popcount(pos.attackers_to(pop_lsb(r)) & pos.pieces(~c));
+        return n;
+    };
+    // King safety term of each king, for its owner (negative = danger)
+    auto kingTerm = [&](Color c) {
+        return UCIEngine::to_cp(Trace::Helpers::interpolate(Trace::scores[KING][c], phase), pos);
+    };
+    const int  missUs = shield(us), ringUs = ring(us), ktUs = kingTerm(us);
+    const int  missThem = shield(them), ktThem = kingTerm(them);
+    const bool dangerUs = (missUs >= 2 && pos.pieces(them, QUEEN)) || ringUs >= 5 || ktUs <= -25;
+    const bool themExposed = !kingPhase && pos.pieces(us, QUEEN) && (missThem >= 2 || ktThem <= -25);
+
+    // The pawns, judged once: passed (with the ones that decide) and weak
+    auto analysePawns = [&](Color c, std::vector<std::string>& passed, std::vector<std::string>& weak,
+                            Bitboard& passedBB) {
+        const Bitboard own = pos.pieces(c, PAWN), enemy = pos.pieces(~c, PAWN);
+        for (Bitboard b = own; b;)
+        {
+            const Square s = pop_lsb(b);
+            if (!(enemy & passed_pawn_span(c, s)))
+            {
+                passed.push_back(UCIEngine::square(s));
+                passedBB |= s;
+                continue;
+            }
+            if (!(own & adjacent_files_bb(s)))
+                weak.push_back("isolated " + UCIEngine::square(s));
+            else if (!(own & adjacent_files_bb(s) & ~forward_ranks_bb(c, s))
+                     && !(enemy & forward_file_bb(c, s))
+                     && (pawn_attacks_of(~c, enemy) & (s + pawn_push(c))))
+                weak.push_back("backward " + UCIEngine::square(s));
+        }
+        for (File fl = FILE_A; fl <= FILE_H; ++fl)
+            if (popcount(own & file_bb(fl)) >= 2)
+                weak.push_back("doubled on the " + std::string(1, char('a' + fl)) + "-file");
+    };
+    std::vector<std::string> passedUs, weakUs, passedThem, weakThem;
+    Bitboard                 passedUsBB = 0, passedThemBB = 0;
+    analysePawns(us, passedUs, weakUs, passedUsBB);
+    analysePawns(them, passedThem, weakThem, passedThemBB);
+    // A passed pawn protected by a pawn
+    auto protectedPassed = [&](Color c, Bitboard passedBB) {
+        return passedBB & pawn_attacks_of(c, pos.pieces(c, PAWN));
+    };
+    // The passed pawns that decide: far advanced, or advanced and protected by a pawn or pushed from
+    // behind by a rook or a queen (Tarrasch), or any protected one in the endgame
+    auto decisivePassed = [&](Color c, Bitboard passedBB) {
+        std::vector<std::string> v;
+        const Bitboard           prot = protectedPassed(c, passedBB);
+        for (Bitboard b = passedBB; b;)
+        {
+            const Square   s       = pop_lsb(b);
+            const Rank     r       = relative_rank(c, s);
+            const Bitboard sup     = forward_file_bb(~c, s) & pos.pieces(c, ROOK, QUEEN);
+            const Square   closest = sup ? (c == WHITE ? msb(sup) : lsb(sup)) : SQ_NONE;
+            const bool     behind  = closest != SQ_NONE
+                               && !(between_bb(s, closest) & ~square_bb(closest) & ~square_bb(s) & pos.pieces());
+            if (r >= RANK_6 || (r >= RANK_4 && ((prot & s) || behind)) || ((prot & s) && endgame))
+                v.push_back(UCIEngine::square(s));
+        }
+        return v;
+    };
+    const std::vector<std::string> decisiveUs = decisivePassed(us, passedUsBB),
+                                   decisiveThem = decisivePassed(them, passedThemBB);
+    std::string tradeShort;  // the advice on the trades in one line, for IN A NUTSHELL
+
     ss << "================================================================\n";
     ss << ">>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<\n";
     ss << "Seen from " << Us << "'s side: " << Us << " is to move.\n\n";
@@ -358,7 +455,6 @@ std::string compose_verdict(Position&          pos,
     const Value vAssess      = tacticalWin ? f.quietUs : afterReply ? bestV : vUs;
     const Value vAssessWhite = us == WHITE ? vAssess : -vAssess;
     const int   wpA          = WDLModel::get_win_probability(vAssessWhite, pos);  // White
-    const WDLModel::WDL wdl  = WDLModel::get_wdl(vAssessWhite, pos);
     const int   wpUs         = us == WHITE ? wpA : 100 - wpA;
     // Same bands as the ShashChess verdict, on the same UCI cp scale, so that the two traces
     // can be compared directly
@@ -369,13 +465,15 @@ std::string compose_verdict(Position&          pos,
     // can stay below 400 cp, so a decisive expected score also upgrades the band.
     const int   wpLead       = cpA >= 0 ? wpUs : 100 - wpUs;
 
-    // Dynamic (piece activity) and structural components of the classical evaluation
+    const WDLModel::WDL wdl = WDLModel::get_wdl(vAssessWhite, pos);
+    // Dynamic (mobility, king safety, threats) and structural components of the classical evaluation
     const int dynamicCp = std::abs(term_cp(pos, Trace::MOBILITY, WHITE, phase))
                         + std::abs(term_cp(pos, KING, WHITE, phase))
                         + std::abs(term_cp(pos, Trace::THREAT, WHITE, phase));
     const int structCp = std::abs(term_cp(pos, PAWN, WHITE, phase))
                        + std::abs(term_cp(pos, Trace::PASSED, WHITE, phase))
                        + std::abs(term_cp(pos, Trace::SPACE, WHITE, phase));
+
     const int sharpness = std::abs(term_cp(pos, KING, WHITE, phase))
                         + std::abs(term_cp(pos, Trace::THREAT, WHITE, phase));
     const bool sharp = f.tactical || f.threat || sharpness >= 30;
@@ -420,15 +518,35 @@ std::string compose_verdict(Position&          pos,
                              "decide. "
                            : "The position mixes tactics and strategy: plan, but check every move "
                              "concretely. ");
+        // What counts most, term by term: king safety is not the activity of the pieces
+        {
+            struct N {
+                int         term;
+                const char* name;
+            };
+            const N named[] = {{Trace::MOBILITY, "the mobility of the pieces"}, {KING, "king safety"},
+                               {Trace::THREAT, "threats"},       {PAWN, "the pawn structure"},
+                               {Trace::PASSED, "the passed pawns"}, {Trace::SPACE, "space"}};
+            std::vector<std::pair<int, std::string>> top;
+            for (const auto& n : named)
+                top.emplace_back(std::abs(term_cp(pos, n.term, WHITE, phase)), n.name);
+            std::sort(top.begin(), top.end(), [](auto& a, auto& b) { return a.first > b.first; });
+            if (top[0].first >= 10)
+                ss << "What counts most is " << top[0].second
+                   << (top[1].first >= 10 && 3 * top[1].first >= 2 * top[0].first
+                         ? ", then " + top[1].second
+                         : std::string())
+                   << ". ";
+        }
+        // The same terms in two groups, in numbers: the dynamic ones are not only the activity of the pieces
         if (dynamicCp >= 5 || structCp >= 5)
-            ss << "The evaluation rests mainly on "
-               << (dynamicCp >= structCp ? "the activity of the pieces (mobility, king safety, "
-                                           "threats)"
-                                         : "the pawn structure (pawns, passed pawns, space)")
-               << " (activity terms " << dynamicCp << " cp, structural terms " << structCp
-               << " cp, absolute values). ";
-        // The classical phase (non-pawn material) is reliable from any FEN; the game stage of
-        // get_game_phase() also depends on the move number, so it is quoted only with a history.
+            ss << "Dynamic terms (mobility, king safety, threats) " << dynamicCp
+               << " cp, structural terms (pawns, passed pawns, space) " << structCp << " cp, absolute values. ";
+        // The phase from the material on the board; the game stage of get_game_phase() also counts the moves
+        // (quoted only with a history), so it is said as such: the two can differ
+        std::string stage = gamePhase;
+        if (!stage.empty())
+            stage[0] = char(std::tolower(static_cast<unsigned char>(stage[0])));
         ss << "Phase: "
            << (noPieces       ? "king and pawn ending"
                : phase >= 110 ? "opening or early middlegame (almost all the pieces are on)"
@@ -436,7 +554,7 @@ std::string compose_verdict(Position&          pos,
                : phase >= 24  ? "late middlegame, close to the endgame"
                               : "endgame")
            << " (material phase " << phase << "/128"
-           << (pos.game_ply() > 0 ? "; game stage: " + gamePhase : std::string()) << "). ";
+           << (pos.game_ply() > 0 && !stage.empty() ? "; by the move number: " + stage : std::string()) << "). ";
         if (wdl.draw >= 70 && aA < 100 && !lower)
             ss << "A draw is the most likely result (" << int(wdl.draw)
                << "%): to play for a win, someone must take calculated risks. ";
@@ -481,12 +599,28 @@ std::string compose_verdict(Position&          pos,
                            {Trace::THREAT, "threats"},
                            {Trace::PASSED, "passed pawns"},
                            {Trace::SPACE, "space"}};
+        // A piece term says whose pieces it is about: "+16 cp for the bishops" when only Black has one
+        // means that Black's bishop is badly placed, not that your (missing) bishops are good
+        auto factorName = [&](int term, const char* name, int v) -> std::string {
+            if (term != KNIGHT && term != BISHOP && term != ROOK && term != QUEEN)
+                return name;
+            const PieceType   pt    = PieceType(term);
+            const Color       fav   = v > 0 ? us : them;
+            const int         nFav  = popcount(pos.pieces(fav, pt)), nOther = popcount(pos.pieces(~fav, pt));
+            const auto        owner = [&](Color c) { return c == us ? std::string("your") : color_name(c) + "'s"; };
+            const std::string w     = piece_word(pt);
+            if (!nFav && nOther)
+                return "the poor placement of " + owner(~fav) + " " + w + (nOther > 1 ? "s" : "");
+            if (nFav && !nOther)
+                return "the placement of " + owner(fav) + " " + w + (nFav > 1 ? "s" : "");
+            return "the better placement of " + owner(fav) + " " + w + (nFav > 1 ? "s" : "");
+        };
         std::vector<std::pair<int, std::string>> fac;
         for (const auto& t : terms)
         {
             const int v = term_cp(pos, t.term, us, phase);
             if (std::abs(v) >= 3)
-                fac.emplace_back(v, t.name);
+                fac.emplace_back(v, factorName(t.term, t.name, v));
         }
         std::sort(fac.begin(), fac.end(),
                   [](auto& a, auto& b) { return std::abs(a.first) > std::abs(b.first); });
@@ -560,18 +694,25 @@ std::string compose_verdict(Position&          pos,
     // ---- Pieces --------------------------------------------------------------------------------
     // Best / worst piece: efficiency of the paired ablation value (100% = as good as the
     // equivalent enemy pieces); single ablation for the pieces without counterpart
+    // The efficiency of a piece without counterpart is measured on another scale (of its normal value):
+    // the best and the worst piece are chosen among the pieces with counterparts when there are any, so
+    // that a bishop worth a whole piece is not "the most effective unit" while its placement is poor
     const PlanPiece *ub = nullptr, *uw = nullptr, *tb = nullptr, *tw = nullptr;
-    for (const auto& p : f.pieces)
+    for (bool paired : {true, false})
     {
-        if (type_of(p.pc) == PAWN)
-            continue;
-        const bool mine = color_of(p.pc) == us;
-        auto&      b    = mine ? ub : tb;
-        auto&      w    = mine ? uw : tw;
-        if (!b || p.efficiency > b->efficiency)
-            b = &p;
-        if (!w || p.efficiency < w->efficiency)
-            w = &p;
+        const bool needUs = !ub, needThem = !tb;  // the second pass only for a side with no paired piece
+        for (const auto& p : f.pieces)
+        {
+            const bool mine = color_of(p.pc) == us;
+            if (type_of(p.pc) == PAWN || (paired && !p.counterparts) || !(mine ? needUs : needThem))
+                continue;
+            auto& b = mine ? ub : tb;
+            auto& w = mine ? uw : tw;
+            if (!b || p.efficiency > b->efficiency)
+                b = &p;
+            if (!w || p.efficiency < w->efficiency)
+                w = &p;
+        }
     }
     const PlanReroute* uwRoute = nullptr;
     if (uw)
@@ -600,10 +741,9 @@ std::string compose_verdict(Position&          pos,
                 return e.str();
             };
             if (ub && uw && ub != uw)
-                ss << "Your most effective piece is " << piece_on(ub->pc, ub->sq) << " ("
-                   << effText(*ub) << "); your least effective is " << piece_on(uw->pc, uw->sq)
-                   << " (" << effText(*uw)
-                   << "): improving it is the first positional task (Makogonov's principle). ";
+                ss << "First task: improve " << piece_on(uw->pc, uw->sq) << ", your least effective piece ("
+                   << effText(*uw) << "), Makogonov's principle. Your most effective piece is "
+                   << piece_on(ub->pc, ub->sq) << " (" << effText(*ub) << "). ";
             else if (ub)
                 ss << "Your only piece, " << piece_on(ub->pc, ub->sq)
                    << ", must be kept as active as possible. ";
@@ -671,29 +811,44 @@ std::string compose_verdict(Position&          pos,
               "so calculate them precisely.\n\n";
     else
     {
+        // One coherent advice: the material gives the rule; a trade is named only when it is worth at
+        // least 30 cp (50 cp against the rule), and the queens stay on when the enemy king is exposed,
+        // as KING SAFETY says
         const int sign = us == WHITE ? 1 : -1;
-        if (!pos.pieces(QUEEN))
-            ss << "The queens are off: king activity and the pawn structure gain weight. ";
-        else if (f.hasQueenTrade)
-        {
-            const int q = sign * f.queenTrade;
-            ss << (q > 5    ? "A queen trade favours you (about " + cp_str(q) + "): welcome it. "
-                   : q < -5 ? "Avoid the queen trade: it would cost about " + cp_str(-q).substr(1) + ". "
-                            : std::string("A queen trade would not change the balance much. "));
-        }
-        else
-            ss << "Only one side has a queen. ";
-        if (f.hasRookTrade)
-        {
-            const int r = sign * f.rookTrade;
-            ss << (r > 5    ? "Trading all the rooks would help you. "
-                   : r < -5 ? "Keep at least one pair of rooks: trading them all helps " + Them + ". "
-                            : std::string());
-        }
-        // Trades from the side to move's point of view
+        int       points = 0;
+        for (PieceType pt : {PAWN, KNIGHT, BISHOP, ROOK, QUEEN})
+            points += (pt == PAWN ? 1 : pt == ROOK ? 5 : pt == QUEEN ? 9 : 3)
+                    * (popcount(pos.pieces(us, pt)) - popcount(pos.pieces(them, pt)));
+        const int rule  = points >= 2 ? 1 : points <= -2 ? -1 : 0;  // trade, avoid trades, neither
+        const int space = term_cp(pos, Trace::SPACE, us, phase);
+        // In check or under a threat the static values of the trades count pieces en prise: no trade is
+        // named then. The queens have their own sentence.
+        const bool unsettled = f.inCheck || f.threat;
+        // A trade is named only between pieces that can meet: in contact, or both out of their
+        // starting squares (an undeveloped knight "for" an undeveloped bishop is not a plan)
+        auto atHome = [&](Piece pc, Square sq) {
+            const Rank home = color_of(pc) == WHITE ? RANK_1 : RANK_8;
+            if (rank_of(sq) != home)
+                return false;
+            const File fl = file_of(sq);
+            switch (type_of(pc))
+            {
+            case KNIGHT : return fl == FILE_B || fl == FILE_G;
+            case BISHOP : return fl == FILE_C || fl == FILE_F;
+            case ROOK :   return fl == FILE_A || fl == FILE_H;
+            case QUEEN :  return fl == FILE_D;
+            default :     return false;
+            }
+        };
+        auto canMeet = [&](const PlanTrade& t) {
+            const bool contact = (pos.attackers_to(t.sb) & t.sa) || (pos.attackers_to(t.sa) & t.sb);
+            return contact || (!atHome(t.a, t.sa) && !atHome(t.b, t.sb));
+        };
         const PlanTrade *good = nullptr, *bad = nullptr;
         for (const auto& t : f.trades)
         {
+            if (unsettled || (type_of(t.a) == QUEEN && type_of(t.b) == QUEEN) || !canMeet(t))
+                continue;
             const int v = sign * t.cpWhite;
             if (v > 5 && (!good || v > sign * good->cpWhite))
                 good = &t;
@@ -708,65 +863,114 @@ std::string compose_verdict(Position&          pos,
             return "your " + std::string(piece_word(type_of(mine))) + " on " + UCIEngine::square(mineSq)
                  + " for " + piece_on(other, othSq);
         };
-        if (good)
-            ss << "The most useful exchange is " << tradeText(*good) << " ("
-               << cp_str(sign * good->cpWhite) << "). ";
-        if (bad)
-            ss << "Do not give " << tradeText(*bad) << " (" << cp_str(sign * bad->cpWhite) << "). ";
-        int points = 0;
-        for (PieceType pt : {PAWN, KNIGHT, BISHOP, ROOK, QUEEN})
-            points += (pt == PAWN ? 1 : pt == ROOK ? 5 : pt == QUEEN ? 9 : 3)
-                    * (popcount(pos.pieces(us, pt)) - popcount(pos.pieces(them, pt)));
-        const int space = term_cp(pos, Trace::SPACE, us, phase);
-        if (points >= 2)
-            ss << "Being ahead in material, trade pieces (not pawns) to approach a won endgame.";
-        else if (points <= -2)
-            ss << "Being behind in material, avoid trades and keep pieces for counterplay.";
-        else if (space <= -5)
-            ss << "Being cramped, piece trades will relieve the pressure.";
-        else if (space >= 5)
-            ss << "With more space, avoid unnecessary trades: they would free the opponent.";
-        ss << "\n\n";
+        const int goodV = good ? sign * good->cpWhite : 0, badV = bad ? sign * bad->cpWhite : 0;
+        const bool goodNamed = good && goodV >= (rule < 0 ? 50 : 30);
+        bool       queensException = false;
+        std::vector<std::string> t;
+        if (rule > 0)
+            t.push_back("Being ahead in material, trade pieces (not pawns) to approach a won endgame.");
+        else if (rule < 0)
+            t.push_back("Being behind in material, avoid trades and keep pieces for counterplay.");
+        if (goodNamed)
+            t.push_back((rule < 0 ? "The exception is " : "The most useful exchange is ") + tradeText(*good) + " ("
+                        + cp_str(goodV) + ").");
+        if (bad && badV <= (rule > 0 ? -50 : -30))
+            t.push_back((rule > 0 ? "But do not give " : "Do not give ") + tradeText(*bad) + " (" + cp_str(badV)
+                        + ").");
+        if (!pos.pieces(QUEEN))
+            t.push_back("The queens are off: king activity and the pawn structure gain weight.");
+        else if (!pos.pieces(us, QUEEN) || !pos.pieces(them, QUEEN))
+            t.push_back(themExposed ? "Only you have a queen: keep it on, the enemy king is exposed."
+                                    : "Only one side has a queen.");
+        else if (themExposed)
+            t.push_back("Keep the queens on: the enemy king is exposed.");
+        else if (f.hasQueenTrade && !unsettled)
+        {
+            // Against the rule of the material a trade is said as an exception, never as a second rule
+            const int q = sign * f.queenTrade;
+            if (q >= (rule < 0 ? 50 : 30))
+            {
+                queensException = rule < 0;
+                t.push_back(rule < 0 ? "The queens are an exception: trading them favours you (about " + cp_str(q) + ")."
+                                     : "A queen trade favours you (about " + cp_str(q) + "): welcome it.");
+            }
+            else if (q <= (rule > 0 ? -50 : -30))
+                t.push_back(rule > 0 ? "But keep the queens: trading them would cost about " + cp_str(-q).substr(1) + "."
+                                     : "Avoid the queen trade: it would cost about " + cp_str(-q).substr(1) + ".");
+        }
+        if (f.hasRookTrade && !unsettled)
+        {
+            const int r = sign * f.rookTrade;
+            if (r >= (rule < 0 ? 50 : 30))
+                t.push_back(rule < 0 ? "Trading all the rooks is an exception too: it would help you."
+                                     : "Trading all the rooks would help you.");
+            else if (r <= (rule > 0 ? -50 : -30))
+                t.push_back((rule > 0 ? "But keep at least one pair of rooks: trading them all helps "
+                                      : "Keep at least one pair of rooks: trading them all helps ")
+                            + Them + ".");
+        }
+        if (!rule && space <= -5)
+            t.push_back("Being cramped, piece trades will relieve the pressure.");
+        else if (!rule && space >= 5)
+            t.push_back("With more space, avoid unnecessary trades: they would free the opponent.");
+        if (unsettled)
+            t.push_back(std::string(f.inCheck ? "First answer the check" : "First meet the threat")
+                        + ": the trades come after.");
+        else if (t.empty())
+            t.push_back("No trade changes the balance much.");
+        // Every value in numbers, as the static evaluation gives it, trade by trade: the advice above weighs
+        // them with the material and the kings (none in check or under a threat: pieces en prise)
+        if (!unsettled)
+        {
+            std::vector<std::string> nums;
+            if (good)
+                nums.push_back("best exchange " + tradeText(*good) + " (" + cp_str(goodV) + ")");
+            if (bad)
+                nums.push_back("worst exchange " + tradeText(*bad) + " (" + cp_str(badV) + ")");
+            if (f.hasQueenTrade && pos.pieces(us, QUEEN) && pos.pieces(them, QUEEN))
+            {
+                const int q = sign * f.queenTrade;
+                nums.push_back(std::abs(q) > 5 ? "queen trade " + cp_str(q) : std::string("queen trade about even"));
+            }
+            if (f.hasRookTrade && std::abs(f.rookTrade) > 5)
+                nums.push_back("trading all the rooks " + cp_str(sign * f.rookTrade));
+            if (!nums.empty())
+                t.push_back("In numbers (static evaluation, before the advice above): " + join_all(nums, "; ") + ".");
+        }
+        ss << join_all(t, " ") << "\n\n";
+        // The same advice in one line
+        if (rule < 0)
+            tradeShort = goodNamed && queensException ? "Avoid trades, except " + tradeText(*good) + " and the queens."
+                       : goodNamed                    ? "Avoid trades, except " + tradeText(*good) + "."
+                       : queensException              ? "Avoid trades, except the queens."
+                                                      : "Avoid trades.";
+        else if (rule > 0)
+            tradeShort = "Trade pieces, not pawns.";
+        else if (good && goodV >= 50)
+            tradeShort = "Trade " + tradeText(*good) + ".";
     }
 
     // ---- Geometry and structure ----------------------------------------------------------------
     ss << "GEOMETRY AND STRUCTURE:\n";
     {
-        // Pawn structure
-        auto analyse = [&](Color c, std::vector<std::string>& passed,
-                           std::vector<std::string>& weak) {
-            const Bitboard own = pos.pieces(c, PAWN), enemy = pos.pieces(~c, PAWN);
-            for (Bitboard b = own; b;)
-            {
-                const Square s = pop_lsb(b);
-                if (!(enemy & passed_pawn_span(c, s)))
-                {
-                    passed.push_back(UCIEngine::square(s));
-                    continue;
-                }
-                if (!(own & adjacent_files_bb(s)))
-                    weak.push_back("isolated " + UCIEngine::square(s));
-                else if (!(own & adjacent_files_bb(s) & ~forward_ranks_bb(c, s))
-                         && !(enemy & forward_file_bb(c, s))
-                         && (pawn_attacks_of(~c, enemy) & (s + pawn_push(c))))
-                    weak.push_back("backward " + UCIEngine::square(s));
-            }
-            for (File fl = FILE_A; fl <= FILE_H; ++fl)
-                if (popcount(own & file_bb(fl)) >= 2)
-                    weak.push_back("doubled on the " + std::string(1, char('a' + fl)) + "-file");
-        };
-        std::vector<std::string> passedUs, weakUs, passedThem, weakThem;
-        analyse(us, passedUs, weakUs);
-        analyse(them, passedThem, weakThem);
-
         std::vector<std::string> p;
+        auto protectedText = [&](Color c, Bitboard passedBB) {
+            std::vector<std::string> v;
+            for (Bitboard b = protectedPassed(c, passedBB); b;)
+                v.push_back(UCIEngine::square(pop_lsb(b)));
+            return v.empty() ? std::string() : " (protected by a pawn: " + join_words(v) + ")";
+        };
         if (!passedUs.empty())
-            p.push_back("your passed pawn on " + join_words(passedUs)
-                        + " is an asset: support its advance"
+            p.push_back((passedUs.size() > 1 ? "your passed pawns on " : "your passed pawn on ") + join_words(passedUs)
+                        + protectedText(us, passedUsBB)
+                        + (passedUs.size() > 1 ? " are an asset: support their advance" : " is an asset: support its advance")
                         + (endgame ? " (in the endgame it is often decisive)" : ""));
         if (!passedThem.empty())
-            p.push_back(Them + "'s passed pawn on " + join_words(passedThem)
-                        + " must be blockaded, ideally by a knight");
+            p.push_back(Them + (passedThem.size() > 1 ? "'s passed pawns on " : "'s passed pawn on ")
+                        + join_words(passedThem) + protectedText(them, passedThemBB)
+                        + (passedThem.size() > 1 ? " must be blockaded" : " must be blockaded")
+                        + (pos.pieces(us, KNIGHT) ? ", ideally by a knight"
+                                                  : ", ideally by a knight (you have none now: another piece will do)"));
         if (!weakUs.empty())
             p.push_back("defend your weak pawns (" + join_words(weakUs) + ") or trade them off");
         if (!weakThem.empty())
@@ -887,13 +1091,14 @@ std::string compose_verdict(Position&          pos,
                     outposts.push_back(UCIEngine::square(s));
             }
             if (!outposts.empty())
-                k.push_back("the outpost" + std::string(outposts.size() > 1 ? "s " : " ")
-                            + join_words(outposts) + " would suit a knight");
+                k.push_back("the outpost" + std::string(outposts.size() > 1 ? "s " : " ") + join_words(outposts)
+                            + (pos.pieces(us, KNIGHT) ? " would suit your knight" : " would suit a knight (you have none now)"));
             if (!f.reroutes[us].empty())
             {
                 const auto& r = f.reroutes[us].front();
-                k.push_back("the evaluation would most like your " + std::string(piece_word(type_of(r.pc)))
-                            + " on " + UCIEngine::square(r.to));
+                k.push_back(piece_on(r.pc, r.from).replace(0, 3, "your") + " would stand best on "
+                            + UCIEngine::square(r.to)
+                            + (r.via != SQ_NONE ? " (via " + UCIEngine::square(r.via) + ")" : std::string()));
             }
         }
         for (bool light : {true, false})
@@ -940,33 +1145,10 @@ std::string compose_verdict(Position&          pos,
     // ---- King safety ---------------------------------------------------------------------------
     ss << "KING SAFETY:\n";
     {
-        auto shield = [&](Color c) {
-            const Square ksq     = pos.square<KING>(c);
-            int          missing = 0;
-            const Bitboard shieldRanks = c == WHITE ? (Rank2BB | Rank3BB) : (Rank7BB | Rank6BB);
-            for (int fl = std::max(0, int(file_of(ksq)) - 1); fl <= std::min(7, int(file_of(ksq)) + 1); ++fl)
-                missing += !(pos.pieces(c, PAWN) & file_bb(File(fl)) & shieldRanks);
-            return missing;
-        };
-        auto ring = [&](Color c) {
-            int      n = 0;
-            Bitboard r = attacks_bb<KING>(pos.square<KING>(c)) | pos.square<KING>(c);
-            while (r)
-                n += popcount(pos.attackers_to(pop_lsb(r)) & pos.pieces(~c));
-            return n;
-        };
-        // King safety term of each king, for its owner (negative = danger)
-        auto kingTerm = [&](Color c) {
-            return UCIEngine::to_cp(Trace::Helpers::interpolate(Trace::scores[KING][c], phase), pos);
-        };
-        const int missUs = shield(us), ringUs = ring(us), ktUs = kingTerm(us);
-        const int missThem = shield(them), ktThem = kingTerm(them);
-        const bool danger = (missUs >= 2 && pos.pieces(them, QUEEN)) || ringUs >= 5 || ktUs <= -25;
-
         if (kingPhase)
             ss << "With few pieces left the king is no longer a target but an active piece: "
                   "centralize it and use it to support the pawns. ";
-        else if (danger)
+        else if (dangerUs)
             ss << "Your king is under dangerous pressure (" << missUs << " missing shield pawn"
                << (missUs == 1 ? "" : "s") << ", " << ringUs
                << " attacks on the squares around it, king safety term " << cp_str(ktUs)
@@ -981,7 +1163,7 @@ std::string compose_verdict(Position&          pos,
             ss << (bestK->m.type_of() == CASTLING
                      ? "Castling (" + san(pos, bestK->m) + ") is useful. "
                      : "A prophylactic king move such as " + san(pos, bestK->m) + " is useful. ");
-        if (!kingPhase && pos.pieces(us, QUEEN) && (missThem >= 2 || ktThem <= -25))
+        if (themExposed)
             ss << "The enemy king is exposed (" << missThem << " open or missing shield file"
                << (missThem == 1 ? "" : "s") << ", king safety term " << cp_str(ktThem)
                << "): bring more pieces towards it and keep the queens on.";
@@ -1049,21 +1231,54 @@ std::string compose_verdict(Position&          pos,
     // ---- In a nutshell -------------------------------------------------------------------------
     ss << "IN A NUTSHELL:\n";
     {
+        // A few short lines for a player: who is better and with what material, the elements that
+        // decide (the kings, the passed pawns, the weak pawns), the first task and the trades
         const char* kind = phase < 24 || noPieces ? nullptr : sharp ? "sharp" : quiet ? "quiet" : nullptr;
+        std::string first;
         if (aA < 20)
-            ss << (kind ? std::string("Balanced, ") + kind + " position" : std::string("Balanced position"));
+            first = kind ? std::string("Balanced, ") + kind + " position" : std::string("Balanced position");
         else
-            ss << (cpA > 0 ? std::string("You are ") : Them + " is ")
-               << (aA < 50 ? "slightly better" : aA < 200 ? "better" : "much better")
-               << (kind ? std::string(" in a ") + kind + " position" : std::string());
-        ss
-           << ": " << (f.inCheck ? "answer the check with " : f.threat ? "meet the threat with " : "play ")
-           << bestSan;
+            first = (cpA > 0 ? std::string("You are ") : Them + " is ")
+                  + (aA < 50 ? "slightly better" : aA < 200 ? "better" : "much better")
+                  + (kind ? std::string(" in a ") + kind + " position" : std::string());
+        const std::string mat = material_short(pos, us);
+        ss << first << (mat.empty() ? std::string() : " (" + mat + ")") << ".\n";
+        std::vector<std::string> el;
+        if (!kingPhase && dangerUs)
+            el.push_back("Your king is in danger: defence comes first.");
+        else if (themExposed)
+            el.push_back("Your king is safe, " + Them + "'s is exposed: keep the queens on and bring pieces "
+                         "towards it.");
+        if (!decisiveThem.empty())
+            el.push_back(decisiveThem.size() > 1
+                           ? Them + "'s passed pawns on " + join_words(decisiveThem) + " are the key element: blockade them."
+                           : Them + "'s passed pawn on " + decisiveThem.front() + " is the key element: blockade it.");
+        if (!decisiveUs.empty() && el.size() < 2)
+            el.push_back(decisiveUs.size() > 1
+                           ? "Your passed pawns on " + join_words(decisiveUs) + " are your main asset: push them with support."
+                           : "Your passed pawn on " + decisiveUs.front() + " is your main asset: push it with support.");
+        // "doubled on the g-file" is two pawns
+        auto many = [](const std::vector<std::string>& w) {
+            return w.size() > 1 || (!w.empty() && w.front().rfind("doubled", 0) == 0);
+        };
+        if (el.size() < 2 && !weakThem.empty())
+            el.push_back(Them + (many(weakThem) ? "'s weak pawns (" : "'s weak pawn (") + join_words(weakThem)
+                         + (many(weakThem) ? ") are targets." : ") is a target."));
+        if (el.size() < 2 && !weakUs.empty())
+            el.push_back(std::string(many(weakUs) ? "Your weak pawns (" : "Your weak pawn (") + join_words(weakUs)
+                         + (many(weakUs) ? ") need defending." : ") needs defending."));
+        for (const auto& e : el)
+            ss << e << "\n";
+        std::string task = f.inCheck ? "Answer the check with " + bestSan
+                         : f.threat  ? "Meet the threat " + san_after_null(pos, f.threatMove) + " with " + bestSan
+                                     : "Play " + bestSan;
         if (!f.goodBreaks.empty() && f.goodBreaks.front() != best.m)
-            ss << ", aim for the break " << san(pos, f.goodBreaks.front());
+            task += ", aim for the break " + san(pos, f.goodBreaks.front());
         if (uw && uw->sq != best.m.from_sq())
-            ss << " and improve " << piece_on(uw->pc, uw->sq);
-        ss << ".\n";
+            task += ", then improve " + piece_on(uw->pc, uw->sq);
+        ss << task << ".\n";
+        if (!tradeShort.empty())
+            ss << tradeShort << "\n";
     }
     ss << "================================================================\n";
 

@@ -844,15 +844,15 @@ It opens with `>>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<` and
 
 | Section | What it says | How to use it |
 |---------|--------------|---------------|
-| **OVERALL EVALUATION** | Evaluation (White's point of view) and expected score; material; quiet or sharp position; whether the evaluation rests on the activity of the pieces (mobility, king safety, threats) or on structural terms; game phase; most likely result; Shashin's advice and zone. | Choose the character of your play: maneuvering, concrete calculation, defence. |
-| **EVALUATION FACTORS** | The terms in favour of each side (cp) and the prospects in the middlegame against the endgame. | Keep the pieces or simplify. |
+| **OVERALL EVALUATION** | Evaluation (White's point of view) and expected score; material; quiet or sharp position; what counts most, term by term (king safety, threats, mobility, pawn structure, passed pawns, space), then the dynamic terms (mobility, king safety, threats) and the structural ones in cp; game phase, from the material on the board (material phase, and the stage by the move number, which can differ); most likely result; Shashin's advice and zone. | Choose the character of your play: maneuvering, concrete calculation, defence. |
+| **EVALUATION FACTORS** | The terms in favour of each side (cp), the terms of the pieces said with their owner ("the poor placement of Black's bishop" when only Black has one), and the prospects in the middlegame against the endgame. | Keep the pieces or simplify. |
 | **URGENT MATTERS** | Check, the opponent's threat (what he would do if you passed), an immediate tactic; otherwise "Nothing urgent". | Deal with it before anything else. |
-| **PIECE EVALUATION** | Your most and least effective piece (its value here against the normal value of its type), the opponent's problem piece and best unit. | Makogonov's principle: improve your worst piece. |
-| **TRADES AND SIMPLIFICATION** | Whether a queen trade helps; the most useful exchange; the exchanges to avoid. | Choose your trades. |
-| **GEOMETRY AND STRUCTURE** | Pawns (weaknesses, passed pawns, tension, breaks), space and files, key squares. | Targets, outposts, the files for the rooks. |
+| **PIECE EVALUATION** | The first task, improving your least effective piece, then your most effective one (their value against the equivalent enemy pieces: a piece without counterpart is chosen only when no other is left), the opponent's problem piece and best unit; bad bishops, knights on outposts, rooks on open files or on the seventh rank, the bishop pair. | Makogonov's principle: improve your worst piece. |
+| **TRADES AND SIMPLIFICATION** | One advice: the rule of the material (ahead: trade pieces; behind: avoid trades), the trades against it said as exceptions; an exchange named only when it is worth at least 30 cp (50 against the rule) and between pieces in contact or out of their starting squares; the queens kept on when the enemy king is exposed; no trade named in check or under a threat. Then every value in numbers, as the static evaluation gives it (best and worst exchange, queen trade, all the rooks), which the advice weighs with the material and the kings. | Choose your trades. |
+| **GEOMETRY AND STRUCTURE** | Pawns (weaknesses, passed pawns and the ones protected by a pawn, tension, breaks), space and files, key squares (the outposts, said as such when the side has no knight; the square where a piece would stand best). | Targets, outposts, the files for the rooks. |
 | **KING SAFETY** | Your king and the enemy king (shield, attacks around them). | Attack or defend first. |
 | **THE PLAN** | The move to play, with the evaluation after it and why; the alternatives; the next steps; prophylaxis (the opponent's most useful idea). | The concrete plan of the next moves. |
-| **IN A NUTSHELL** | The position and the plan in one sentence. | The summary to remember. |
+| **IN A NUTSHELL** | A few short lines: who is better and with what material; the elements that decide (the kings, the passed pawns that decide, the weak pawns); the move to play and the piece to improve; the trades in one line. | The summary to remember. |
 
 With a forced mate (for or against the side to move) the verdict is short: the evaluation, the plan
 and the summary. With no legal move (checkmate, stalemate) there is no verdict: the quiescence block
