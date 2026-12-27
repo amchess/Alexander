@@ -1,1119 +1,733 @@
-# Introduction
+# Chess Analysis System "Alexander Avatar"
 
-![Alexander Logo](logo/Alexander.bmp)
+This project is a Python command-line interface (CLI) application designed to analyze chess games from PGN files. Its primary purpose is to generate a detailed profile of a specific player's playing style, offering distinct analysis workflows:
 
-Alexander is a free UCI chess engine derived from Stockfish family chess engines.
-For the evaluation function, we utilize the collaboration between Leela Chess Zero and Stockfish, for which we express our sincere gratitude.
-The goal is to apply Alexander Shashin theory exposed on the following book :
-https://www.amazon.com/Best-Play-Method-Discovering-Strongest/dp/1936277468
-to improve
+- **Flow A (Standard Analysis):** Full statistical profiling with Avatar (.avt) and HTML Report (the technical card, plus a second tab with the multi-factor positions: the most instructive ones to study, a third tab with the competitive profile written by the analyzer and a last one with the time management of the player; every position to study opens its diagram with a click on its FEN, keeps the best move hidden until asked and has the buttons of the static analysis of the engines; the logo of the player in the header, when available), on the games database chosen at the start. The Avatar comes from the annotations, with the same percentages as the card: for every element of the evaluation, the accuracy of the player where it is in play (the Shashin zones he loses against the move of Alexander with every weight at 100); its blunder profile makes `Simulate human blunders` err where and as much as the player. Under every position to study the card shows the game it comes from (all the games, when the same error recurs) and it carries its games; next to the card, the games for the player in PGN, the evidence package of his competitive profile and the data and prompt of the psychological card, for an LLM. Next to the avatar, the chess school of the player (`school_<name>.ont`, Alexander 10): the conditions that make him prefer a move at equal engine evaluation, extracted from his games, with which the avatar plays. With Alexander 10 the static analysis covers only the quiescent positions: where a check, a tactic or a threat is pending, the engine gives none.
+- **Flow B (Regeneration):** Rapid report generation from already annotated PGNs, ensuring 100% data consistency with Flow A and leveraging a Smart Cache system. With `--add-after-snapshot` it also adds to a PGN annotated by an older version the after-move snapshot needed for an unbiased Avatar (static evaluation of the engine only, no search), and with `--clocks-from ORIGINAL.pgn` the clock times of the original games, which that version had lost: Flow A does not have to be run again.
+- **Flow C (Detailed Human Analysis):** A narrative and psychological analysis focusing on playing style, risks, and time management, based on human Alexander engine and masters lichess book.
+- **Flow D (Corrective Strategic Coach):** Uses **ShashChess** and **ChessDB** (LLM) to provide corrective feedback based on Makogonov's 'Worst Piece' principle and 'Via Negativa' logic.
+- **Flow E (DB Improver Batch):** A high-performance batch processor designed to truncate, evaluate, and adjudicate massive PGN databases for optimal engine training. After the adjudication the Elo of the players is updated to the new results, game after game from the oldest one: the Elo of one player (`--player-name` with his name) or of both players of every game (`--player-name both`). In a match between engines (ShashGui, Cute Chess) the Elo of the header is the label given to the engine in the GUI: it is computed again from the adjudicated results, at every time control.
+- **Flow F (Experience Improver Batch):** Boosts Polyglot/Zobrist binary `.exp` experience files using high-occurrence positional traits from `traits.ptr` and external Zobrist hash generators.
+- **Flow G (Avatar Engine Generator):** *NEW!* Compiles one customized Alexander executable (architecture `x86-64-universal`: it runs on every 64-bit processor, with the best instructions the processor has) by hardcoding the Avatar (.avt) and the chess school of the player (.ont) into the C++ source, with the logo of the player (his photo from Wikipedia or from his FIDE profile).
+- **Flow H (Repertoire Advisor):** *NEW!* Compares two Polyglot (`.bin`) opening books of the same player (original vs reinforced by the avatar's learning games) and writes the differences in the opening and early middlegame as advice for the player, by Shashin zones: an HTML page for the player, a plain-text report and an annotated PGN tree.
+- **Flow I (Good Games Collector):** *NEW!* Prepares the input of Flow A: takes the games of a player since he reached the nominal Elo of his band and keeps the good games only (long time control, real and not too short games, opponents worth the game). With fewer than 40 good games it says that the data are not sufficient. The games come from a PGN database or, without one, from the web: the tournaments broadcast on Lichess and, on request, the weekly issues of The Week in Chess and the long games of the player's account on Chess.com.
+- **Flow J (Repertoire Builder):** *NEW!* Builds a Polyglot book (`.bin`) from a PGN database, with the algorithm of ShashGui: for every position, the moves played, weighted by frequency, wins, draws and Elo. Two kinds of book: the repertoire of a player (his moves only: the book the avatar plays and the input of Flow H) or, with `--all-players`, the book of all the players, from the games of one or more databases merged.
+- **Flow K (Quality Games Downloader):** *NEW!* Given an Elo and a number of games, downloads from the web the most recent quality games of that Elo band: both players with the Elo in the band, long time control, over-the-board, real and not too short games, no duplicates. It uses all the free sources of over-the-board games with the FIDE Elo: the Lichess broadcasts (the monthly broadcast database and, for the days it does not have yet, the Lichess API) and The Week in Chess.
+- **Flow L (Offline Avatar Card):** *NEW!* Adds to the technical card of Flows A/B the board to play against the avatar: the card (`.html`) and the avatar (`.avt`) become one standalone HTML, with Alexander 10 compiled to WebAssembly inside, to open in a browser with no installation and no connection. Nothing is analyzed again. The avatar answers as the player in a tournament game (his Elo, his errors, his chess school, the time per move of the analysis), and the games of the card can be searched, replayed and analysed with the avatar. The competitive profile of the player, when it passes the check against the measures of the card, is one more tab.
+- **Flow M (Player Database Update):** *NEW!* Keeps the annotated games of a player, from which card and avatar are made, and updates them block by block (40 new games by default, the minimum to find a gap): duplicates out, only the new games annotated, with the engine and the settings of the database, appended, card and avatar made again on the whole database as a new version (the previous ones stay), and a delta report with the KPIs of the new block against the earlier games. The new avatar is a candidate: it is promoted only when it imitates the player at least as well as the avatar in use.
+- **Flow N (Chess School Annotator):** *NEW!* Writes the view of the chess school of a player before each of his moves in a PGN database, annotated or not (also by Flows A, C and D: their comments, marks and variations stay): the part of the static analysis of Alexander 10 that his school (the `.ont` of Flows A/B) writes, with no search. Without the player or the school the database is written as it is.
 
-- base engine strength
-- engine's behaviour on the different positions types (requiring the corresponding algorithm) :
-    - Tal
-    - Capablanca
-    - Petrosian
-    - the mixed ones
-       * Tal-Capablanca
-       * Capablanca-Petrosian
-       * Tal-Capablanca-Petrosian
+The system is based on the theory of **Alexander Shashin** and implements in-depth analysis to provide unique strategic insights.
 
-Also during the search, to enhance it, we use both standard and Q/Self reinforcement learning.
+## ✨ Main Features
 
-## Terms of use
+- **Specific Player Analysis**: Analyzes only the moves of the target player, whether as White or Black.
+- **Multi-Factor Positions**: The technical card (Flows A and B) has a second tab with the errors made in the positions where several factors of the card are in play together, the most instructive ones, and the combinations of factors the player handles worse together than each one alone.
+- **Positions to Study**: In every tab of the card each position to study shows its FEN: a click on it opens the fixed diagram of the position, seen from the side of the player, with the move played and, once revealed, the best move (no link to an analysis board, whose engine would give the answer away). Then the move played, the best move (hidden until asked) and one button per engine with its static analysis.
+- **The Games Behind Every Position**: Under every position to study, in every tab, the game it comes from: players with their Elo, event, date, round, result and move, only the fields the PGN has. The same move in the same position in several games is a recurring error (`↻ recurring error · N games`), with all its games. The card carries its games: the offline card of Flow L searches, replays and analyses them with the avatar.
+- **Static Analysis of the Engines**: The buttons show the output of the UCI command `eval`: a static analysis, at depth 0, with no search, so tactical blows are not seen and its plan can differ from the best move; the card says so on the buttons and at the top of every analysis. With Alexander 10 and ShashChess 43.1 the output opens with the quiescence of the position: only a quiescent position (no check, no tactic of the side to move, no threat of the opponent) gets a static analysis, and for the others the card shows what is pending; with the chess school of the player, the verdict is followed by the school's view. The verdict opens with its short reading, *In a nutshell* and *The plan*, and the other sections open on request; when the first move of the plan (static, without calculation) is not the best move of the search, the card says which is which, and the moves pending in a position that is not quiescent are written in the notation of the game (`43.Rxb7 d3`). With Alexander 9 and ShashChess 42 the card shows the Master's Verdict, the position explained in plain language (overall evaluation, urgent matters, pieces, trades, structure, king safety, plan, in a nutshell); the technical part that follows it in the output, essentially the trace of the previous versions, is read by the internal computations. Alexander for every player, at the strength of the player's school as in Flow A; from the level of an International Master (Expert school, 2400 Elo and above) also ShashChess, at full strength (`--shashchess-path`). The two analyses open side by side.
+- **Tactical Moments and Quiet Positions (Alexander 10)**: With games annotated by Alexander 10, which says whether a position is quiescent, the card splits the moves of the player into tactical moments (a check, a tactic or a threat pending: the move is decided by calculation, an error is a tactic missed or allowed) and quiet positions (a positional decision: an error is a wrong strategic choice, or a deeper tactic), with their accuracy and positions to study; with older annotations the section says how to get it. The section of the phases defines them in plain words (Smirnov index, with the material of the transition to the endgame at moves 30 and 40).
+- **Player's Logo**: The header of the card shows the logo of the player, when available: `--player-logo`, the logo next to the avatar (the `.bmp` of Flow G, or a photo saved by an earlier run) or his photo from the web, from his Wikipedia page or, when he has none, from his FIDE profile (`--no-logo-download` to stay offline).
+- **Time Management (third tab of the card)**: From the clock times of the PGN (`[%clk]`, `[%emt]`, kept by Flow A in the annotated PGN): the clock situation when the player started each move (from plenty of time to severe zeitnot), the time he spent on it, the clock context of every error (in zeitnot, hasty, after a long think: what the clock showed, an association and not the proof of a cause), the time by phase, complexity and Shashin zone, the clock race against the opponents and the longest thinks; every position to study shows its clock.
+- **Multiple Analysis Flows**: From Statistical Avatar creation to Narrative human logic, Corrective coaching, Batch Database optimization, and Standalone Engine Compilation.
+- **Psychological Profiling** (Flow C): Identifies 'Tal' (Speculative/Chaos) vs 'Petrosian' (Logic/Prophylaxis) styles.
+- **Competitive Profile, Evidence Only**: The third tab of the card, written by the analyzer from the facts about the decisions, the use of time and the results of the player, each with its number of moves, confidence interval and whether it is conclusive, and from the data that are not available; every claim is checked against them, so nothing fills the gaps. Flow L keeps it in the offline card.
+- **Psychological Card, for an LLM**: Next to the card, one data file and the prompt to paste: the LLM writes a reading of the player as a competitor (psychological readings only as hypotheses, with the way to check them) and three priorities with exercises built on the positions to study of the card, each tied to a claim of the profile.
+- **Chess School of the Player (Alexander 10)**: Flows A/B extract from the games of the player the principles that make him prefer a move at equal engine evaluation (a choice model on the static analysis of Alexander, `eval`: the value of every legal move of his quiescent positions and the facts of the positions it reaches), each with its value in cp and its robust z, checked on games kept apart; they are written as a `.ont` file, the format of the schools of Alexander 10 and ShashChess 43.1 (option `Chess School`), which the avatar uses everywhere: calibration of its errors, strength test, board of Flow L, engine of Flow G. The card lists them.
+- **Player Database and Versions (Flow M)**: The annotated games are kept and grow block by block; card and avatar get a new version at every block, with a delta report of the KPIs, and a new avatar replaces the one in use only when it imitates the player at least as well.
+- **Avatar at the Player's Strength**: The avatar is the player in a tournament game: Alexander at his Elo, with the weights from the annotations and his own errors (blunder profile, `Simulate human blunders`: with an Alexander that chooses them at the root, as often and as large as his, by phase and Shashin zone), at the time per move of the analysis of his games. `verifica_forza_avatar.py` measures its strength against the engine without avatar.
+- **Stable Identities, Provenance and Non-Regression**: Every game has a stable `GameID`, every annotated game records the engine, the fingerprint of its executable and the analysis settings, the numbers of a card never change silently (`verifica_scheda.py`), and the non-regression tests run without an engine.
+- **Adaptive 'School' System**: Filters engine complexity based on the player's ELO (Beginner, Intermediate, Advanced, Expert).
+- **Lichess & ChessDB Integration via Local Proxy**: Integrates seamlessly with cloud opening books and tablebases via a unified local proxy (`livebook_proxy.py`), supporting both native JSON and pipe-separated UCI formats.
+- **Time Management Analysis**: Detects **Zeitnot** (time trouble) relative to the game's time control.
+- **High-Performance Batching**: Leverages multi-core processors, custom hash sizes, and Syzygy tablebases to process massive PGN datasets rapidly.
+- **Standalone Avatar Engine Build**: Compiles a single C++ executable (`x86-64-universal`) with the embedded player persona (avatar and chess school) and a ChessBase-compatible BMP logo.
 
-Shashchess is free, and distributed under the **GNU General Public License** (GPL). Essentially, this
+## ⚙️ Prerequisites
 
-means that you are free to do almost exactly what you want with the program, including distributing
+Before you begin, make sure you have the following installed on your system:
 
-it among your friends, making it available for download from your web site, selling it (either by
+- **Python 3.8** or higher
+- **Git** to clone the repository
+- **Alexander chess engine** (for Flows A/B/C/E): Alexander 10 (branch `ontology`) with the errors of the player chosen at the root (the `Errors(...)` lines of the avatar: patch of version 2.6), which reads the blunder profile of the avatar and the chess school of the player (option `Chess School`) and gives the static analysis of the quiescent positions only. Alexander 10 without that patch still works: the blunder profile is then the old one (`Blunders(...)`: errors added to the evaluation, which its search absorbs in good part, so the avatar errs less than the player). With Alexander 9.4 everything works except the chess school (the flows use the base ontology, the evaluation of the engine as it is); an older version also ignores the `Blunders(...)` lines, and the avatar plays without simulated errors. An avatar acts only in an Alexander built with the corrected `handicap/evaluate_handicap.h` and `thread.h`: the public version of April 2026 loads the avatar file without using it
+- **ShashChess engine** (Required for Flow D - specialized in strategic activity - and for the static analysis of the Expert school, from 2400 Elo): ShashChess 43 (43.1 reads the chess school of the player too, and gives the static analysis of the quiescent positions only), with the UCI options and the output of `eval` of 42.3
+- **hashkeygenerator executable** (for Flow F - answers UCI `position fen <fen>` and outputs Zobrist uint64 hash)
+- **Alexander C++ Source Repository, `make` and GCC** (Required for Flow G: on Windows MSYS2 / MinGW-w64, looked for in `C:\tools\msys64` or in the folder given by the `MSYS2_ROOT` environment variable; on Linux `make` and `g++`)
+- **Internet connection** (only for Flow D, for the online download of Flow I and for Flow K; Flow I with a PGN database works offline)
+- **Lichess API token** (optional, for `livebook_proxy.py`): a personal token of the installation, never written in the code: the environment variable `LICHESS_TOKEN`, the file `analysis_data/secrets/lichess_token.txt` (excluded from git) or `--lichess-token`
+- **numpy** Python package (in `requirements.txt`): the choice model of the chess school of the player (Flows A/B). Without it the school is not extracted and the engine uses the base ontology
+- **zstandard** Python package (only for Flow K, to read the monthly Lichess broadcast database: `pip install zstandard`; not needed with Python 3.14). Without it Flow K uses the Lichess API instead, more slowly
 
-itself or as part of some bigger software package), or using it as the starting point for a software
+## 🚀 Installation
 
-project of your own.
+### Clone the Repository
 
-The only real limitation is that whenever you distribute Alexander in some way, you must always
-
-include the full source code, or a pointer to where the source code can be found. If you make any
-
-changes to the source code, these changes must also be made available under the GPL.
-
-For full details, read the copy of the GPL found in the file named _Copying.txt_.
-
-## Files
-
-This distribution of Alexander consists of the following files:
-
-- Readme.md, the file you are currently reading.
-- Copying.txt, a text file containing the GNU General Public License.
-- src, a subdirectory containing the full source code, including a Makefile and the compilation
-    scripts universal.bat (Windows, MSYS2/MinGW) and universal.sh (Linux), which build a single
-    x86-64 executable that selects at runtime the best code for the CPU.
-
-## Uci options
-
-### Hash Memory
-
-#### Hash
-
-_Integer, Default: 16, Min: 1, Max: 131072 MB (64-bit) : 2048 MB (32-bit)_
-
-
-The amount of memory to use for the hash during search, specified in MB (megabytes). This
-number should be smaller than the amount of physical memory for your system.
-A modern formula to determine it is the following:
-
-_(T x S / 100) MB_
-where
-_T = the average move time (in seconds)
-S = the average node speed of your hardware_
-A traditional formula is the following:
-_(N x F x T) / 512_
-where
-_N = logical threads number
-F = clock single processor frequency (MB)
-T = the average move time (in seconds)_
-
-#### Clear Hash
-
-Button to clear the Hash Memory.
-If the Never Clear Hash option is enabled, this button doesn't do anything.
-
-### Threads
-
-_Integer, Default: 1, Min: 1, Max: 512_
-The number of threads to use during the search. This number should be set to the number of cores
-(physical+logical) in your CPU.
-
-### Ponder (checkbox)
-
-_Boolean, Default: True_
-Also called "Permanent Brain" : whether or not the engine should analyze when it is the opponent's
-turn.
-
-
-Usually not on the configuration window.
-
-### MultiPV
-
-_Integer, Default: 1, Min: 1, Max: 500_
-The number of alternate lines of analysis to display. Specify 1 to just get the best line. Asking for
-more lines slows down the search.
-Usually not on the configuration window.
-
-### UCI_Chess960 (checkbox)
-
-Whether or not Alexander should play using Chess 960 mode. Usually not on the configuration
-window.
-
-### Move overhead 
-
-_Default 30, min 0, max 5000_
-In ms, the default value seems to be the best on Linux systems, but must be increased for slow GUI like Fritz. In general, on Windows system it seems a good value to be 100.
-
-### Slow mover
-
-_Default 84, min 10, max 1000_
- "Time usage percent": how much the engine thinks on a move. Many engines seem to move faster and the engine is behind in time clock. With lower values it plays faster, with higher values slower - of course always within the time control.
-
-### Handicap mode
-
-#### UCI_LimitStrength
-
-Activate the handicap mode and the related following options: in this case, the evaluation function is always the classical one.
-
-#### UCI_Elo (CB only for chessbase products users)
-
-_Default 2850, min 1350, max 2850_
-UCI-protocol compliant version of Strength parameter.
-A very refined handicap mode based on the four famous sovietic chess school levels:
-Internally the UCI_Elo value will be converted to a Strength value according to the following table:
-
-- _beginner: elo < 2000_
-- _intermediate: 2000 <= elo < 2200_
-- _advanced: 2200 <= elo < 2400_
-- _expert: elo >= 2400_
-
-Every school corresponds to a different evaluation function, more and more refined.
-The UCI_Elo feature is controlled by the chess GUI, and usually doesn't appear in the configuration
-window.
-
-#### Handicapped Depth
-The engine stop calculating when it joins the handicapped depth, based on the following table:
-
-Elo range     | Handicapped Depth |
-| ----------- | ----------------- |
-| [0,1999]    | [1,6]             |
-| [2000,2199] | [7,9]             |
-| [2200,2399] | [10,12]           |
-| [2400,3190] | [13,20]           |
-
-#### Simulate human blunders
-If enabled, the engine not only simulates the thought process of a player of a certain level but also the mistakes he can make. Without an avatar file, or with one without a blunder profile, these mistakes depend only on the Elo (*UCI_Elo*): they become more frequent the lower the player's Elo rating. This is the handicap mode implemented by Stockfish, but when combined with the previous options that simulate a player's thinking system, it truly approximates a "human avatar".
-
-With an avatar file that has a blunder profile (see *Blunder profile of the avatar* under *Avatar File*), the mistakes are those of that player instead: as often as he makes them and of the same size, by the phase of the game and the Shashin zone of the position, as measured in his own games (*Errors* lines, chosen at the root); or, with the older *Blunders* lines, an error added to the evaluation whose size depends on the phase and the zone, and with *Handicapped Depth* the extra plies of the profile. So the avatar errs where and as much as the player, not as a generic player of his Elo. *UCI_LimitStrength* must be on too; with *Simulate human blunders* off the profile is not used and the avatar plays exactly as without it.
-
-#### Avatar File
-A file in .avt format with a player profile. You can edit this file containing the weights of Stockfish's classic evaluation terms, from 0 to 100, but with a private tool, we can generate these values to simulate a real player.
-The private tool first analyzes the player's games and then generates his player card and avatar.
-In this way, Alexander turns into the player's alter ego, simulating not only his playing strength but also his style:
-no frustration for the OTB player who will not always lose. Once in a while, he will win, and most importantly, he will have an ideal sparring partner to improve.
-The data sheet and our private NLG sw (Virtual trainer) will also allow him to understand his own mistakes verbally, simulating a live instructor!
-Examples:
-
-[Player card](examples/my_report.html)
-
-[Avatar](examples/Avatar.avt)
-
-##### Blunder profile of the avatar
-The avatar file can also tell where, how often and how much its player errs. Two kinds of optional lines.
-
-**Errors chosen at the root** (from this version):
-
-```
-Errors(<phase>,<zone>)=<inaccuracies>,<mistakes>,<blunders>,<zones>    phase: opening, middlegame, endgame; zone: Petrosian, Capablanca, Tal
+```bash
+git clone [https://github.com/YOUR_USERNAME/alexander-avatar-analyzer.git](https://github.com/YOUR_USERNAME/alexander-avatar-analyzer.git)
+cd alexander-avatar-analyzer
 ```
 
-For every phase and zone group, the errors of the player every 100 moves that lose one Shashin zone against the
-best move (inaccuracies, `?!` in the card of the avatar analyzer), two (mistakes, `?`) and three or more
-(blunders, `??`), together at most 100, and the zones that one of his blunders loses on average (3 to 12; 3 when
-missing). With *UCI_LimitStrength* and *Simulate human blunders* on, the avatar errs as often and as much as the
-player:
+### Setup Virtual Environment
 
-- before the search of a move played in a game (not an analysis: *go infinite*, *depth*, *nodes* or *mate*
-  never err; nor the first four moves, which are theory), it draws whether the move may be an error, with the
-  highest rate of the phase of the position;
-- that search gives every legal move its score up to the depth a player of its Elo calculates (2 plies at
-  1320 Elo, 6 from 2250, 8 from 2750: MultiPV on all of them, up to 64), what he saw; then it goes on only with
-  the 8 moves that looked best there, the ones he would consider, to know what they really give (the GUI
-  still gets the lines of the *MultiPV* option);
-- after it, with the rate of the zone of the best move (so that each zone group errs at its own rate) and the
-  shares of the three kinds, the move may be an error: a move that loses as many zones as the kind drawn (a
-  blunder: as many as the player's on average), more often one that looked better at the player's depth, and a
-  blunder only if it looked at most 30 points of win probability worse there than the move that looked best.
-  When no move gives the kind drawn, the nearest kind that has one; when no move loses a zone, no error.
+It's good practice to isolate project dependencies.
 
-The evaluation gets no noise, and without these lines the search is the one of Alexander 10 (same bench). The
-zones are those of the analyzer: the win probability of the WDL model, (win + draw / 2), Petrosian up to 24, Tal
-above 75. The private tool calibrates the rates on the errors of the player in his games (his rates, less the
-errors the avatar makes by itself, checked by making it play). When it reads them, the engine writes
-`info string Avatar blunder profile loaded: the errors of the player, chosen at the root (used with Simulate human blunders)`.
-
-For example, a player of 2300 Elo who errs most in the middlegame (one line per cell):
-
-```
-Errors(opening,Capablanca)=5.1,0.4,0.3,4.0
-Errors(middlegame,Capablanca)=8.6,1.9,3.5,4.4
-Errors(endgame,Capablanca)=4.2,1.0,1.6,4.6
+**Windows:**
+```bash
+python -m venv venv
+venv\Scripts\activate
 ```
 
-**Errors added to the evaluation** (from Alexander 9.4), values from 0 to 100:
-
-```
-Blunders(<phase>,<zone>)=<centipawns>     phase: opening, middlegame, endgame; zone: Petrosian, Capablanca, Tal
-Blunders(depth)=<plies>
-```
-
-With *UCI_LimitStrength* and *Simulate human blunders* on, every evaluation of a position gets a normal error
-whose standard deviation is the value of its cell (larger in complex positions), in place of the errors computed
-from the Elo. The phase is the Smirnov index material² / (3 × (plies + 1)) (pawn 1, knight and bishop 3, rook 5,
-queen 9): opening from 40, middlegame from 10, endgame below 10. The zone comes from the win probability of the
-side to move: Petrosian up to 24, Tal above 75, Capablanca between. *Blunders(depth)* adds plies to the Handicapped
-Depth, since the strength then comes from these errors. The search absorbs most of these errors: with long times
-per move the avatar errs less than the player, and the *Errors* lines take their place (with both, the *Errors*
-lines are used). The private tool calibrates the values on the errors of the player in his games. An avatar file
-without these lines plays exactly as before, and the versions of Alexander without the profile ignore the lines.
-When it reads a profile, the engine writes
-`info string Avatar blunder profile loaded (used with Simulate human blunders)`.
-
-For example, the profile of a club player of 1858 Elo, calibrated on 127 classical games, who errs more than the
-engine of his Elo in the middlegame and when he is better in the opening (the other cells at 0, no extra plies):
-
-```
-Blunders(opening,Tal)=60
-Blunders(middlegame,Petrosian)=29
-Blunders(middlegame,Capablanca)=18
-Blunders(middlegame,Tal)=28
-Blunders(depth)=0
+**Linux/MacOS:**
+```bash
+python3 -m venv venv
+source venv/bin/activate
 ```
 
-### Chess School
-A string, default `base`: the **chess school** the evaluation thinks with. `base` is the base ontology,
-i.e. the classical evaluation exactly as it is (same bench, same speed). Otherwise the path of a file in
-`.ont` format that specialises or extends the base ontology.
-
-The generic part of the classical evaluation (its concepts, their weights, the constants of the code
-and the principles) is described as an **ontology**: a tree of concepts (Evaluation > Pieces >
-MinorPieces > Knights ...). A school, written by a chess master together with a programmer, can
-
-- re-weight the concepts (`weight Mobility = 110 105`, percent in the middlegame and in the endgame),
-- change the constants of the evaluation (`param RookOnOpenFile[open] = 55 30`),
-- add its own concepts and up to hundreds of **principles**: declarative rules "when <condition on the
-  position> then <score>, and say it this way", for example
-
-  ```
-  principle CAPA-004
-    name    "Rook on the seventh rank"
-    concept Rooks
-    when    rooks_on_seventh(us) >= 1
-    scale   rooks_on_seventh(us)
-    score   20 35
-    say     "{Side} controls the seventh rank ({where}): the enemy pawns and king are tied down."
-  end
-  ```
-
-- relate its concepts: a concept *holds* (is realised) for a side under a condition, and concepts are
-  linked by `is_a`, `part_of`, `requires` (a precondition of their principles), `favours`, `opposes` or any
-  named relation,
-- make its principles defeasible, as a master's knowledge is: exceptions (`except`), alternatives in a
-  `group` where the one with the highest `priority` prevails, principles that `override` others,
-  principles that `require` another principle or concept,
-- extend another school (`extends "Capablanca.ont"`), so that the knowledge is layered: base, a national
-  school, a player, a period of his career.
-
-A school always **extends** the base ontology and never overwrites it: every school starts from a fresh
-copy of the base (even without `extends`), adds concepts, relations and principles, and can only
-specialise what the base has (weights, constant values, verbal forms); it cannot remove base concepts or
-relations, nor change their taxonomy. The base itself is never modified: `base` restores exactly the
-original evaluation. On loading, an `info string` says what was kept, added and specialised.
-
-The object model (metamodel) of the ontology is drawn in
-[doc/ChessSchoolOntologyClassDiagram.svg](doc/ChessSchoolOntologyClassDiagram.svg).
-
-So an avatar of a player does not only play like him: with `eval` it also **thinks** like him, and the
-trace puts the static analysis (depth 0) into the words of his school (see
-[The school's view](#the-schools-view)). The school multiplies the weights of the *Avatar File*, which
-can weight all the principles with `School(mg)` and `School(eg)`.
-
-The UCI command `ontology` prints the active ontology in `.ont` format; with `base` it is the base ontology,
-with every concept, constant and the vocabulary of the facts the principles can use
-([examples/base.ont](examples/base.ont)). Errors in a file are reported as
-`info string Chess School: <file>:<line>: <message>` and the faulty directive is skipped; if a file of the
-chain cannot be read, the base ontology stays active. Change school before a game (then `ucinewgame`),
-not during a search.
-
-Examples: [Capablanca.ont](examples/Capablanca.ont) (an illustrative sample of 15 principles, a template
-for a master's formalisation) and [Capablanca-Endgame.ont](examples/Capablanca-Endgame.ont) (a school that
-extends it). The format and the workflow from the master's words to the file are in
-[doc/ChessSchoolOntology.md](doc/ChessSchoolOntology.md).
-
-
-### Sygyzy End Game table bases
-
-Download at [http://olympuschess.com/egtb/sbases](http://olympuschess.com/egtb/sbases) (by Ronald De Man)
-
-#### SyzygyPath
-
-The path to the Syzygy endgame tablebases.this defines an absolute path on your computer to the
-tablebase files, also on multiple paths separated with a semicolon (;) character (Windows), the colon
-(:) character (OS X and Windows) character.
-The folder(s) containing the Syzygy EGTB files. If multiple folders are used, separate them by the ;
-(semicolon) character.
-
-#### SygyzyProbeDepth
-
-_Integer, Default: 1, Min: 1, Max: 100_
-The probing tablebases depth (always the root position).
-If you don't have a SSD HD,you have to set it to maximize the depth and kn/s in infinite analysis
-and during a time equals to the double of that corresponding to half RAM size.
-Choice a test position with a few pieces on the board (from 7 to 12). For example:
-
-- Fen: _8/5r2/R7/8/1p5k/p3P3/4K3/8 w -- 0 1_ Solution : Ra4 (=)
-- Fen: _1R6/7k/1P5p/5p2/3K2p1/1r3P1P/8 b - - 1 1_ Solution: 1...h5 !! (=)
-
-#### Syzygy50MoveRule
-    
-Disable to let fifty-move rule draws detected by Syzygy tablebase probes count
-as wins or losses. This is useful for ICCF correspondence games.
-	
-#### SygyzyProbeLimit
-
-_Integer, Default: 6, Min: 0, Max: 6_
-How many pieces need to be on the board before Alexander begins probing (even at the root).
-Current default, obviously, is for 6-man.
-
-### Advanced Chess Analyzer
-
-Advanced analysis options, highly recommended for CC play
-
-#### Full depth threads
-
-_Integer, Default: 0, Min: 0, Max: 512_
-The number of settled threads to use for a full depth brute force search. 
-If the number is greater than threads number, all threads are for full depth brute force search.
-
-### MonteCarlo Tree Search section (experimental: thanks to original Stephan Nicolet work)
-
-Alexander can search with a Monte-Carlo Tree Search whose leaves are evaluated by its own alpha-beta search, so the tree and the alpha-beta threads share transposition table and histories.
-Two modes are available, both under the Shashin conditions described below:
-
-- **pure MCTS** (MCTSThreads >= Threads): every thread, the main one included, searches the same tree and the move played is the one chosen by the tree;
-- **hybrid** (MCTSThreads < Threads): the main thread searches with alpha-beta and plays its move; the first MCTSThreads helper threads search the tree and cooperate through the shared transposition table and histories.
-
-When the conditions do not hold, every thread searches with alpha-beta as usual. With "MCTS by Shashin" off, nothing of this section is used and the search is the standard one.
-
-At the start of every search an "info string" line tells whether MCTS was started ("MCTS started", with the mode and the number of MCTS threads) or not ("MCTS not started", with the reason).
-
-**Suggested settings.** In tests made with ShashChess, which shares this MCTS code, on positions of the Petrosian zone, from 5 to 30 seconds per position, the hybrid mode solved more positions than alpha-beta alone, also with MultiPV 3, and more than the previous MCTS, while pure MCTS on a single thread was not stronger than alpha-beta. So the hybrid mode is the suggested one, with more threads than MCTS threads: for instance Threads = 3 and MCTSThreads = 1. With the default values (Threads = 1, MCTSThreads = 1) the search is pure MCTS on a single thread. MCTS Explore was tested only with pure MCTS on a single thread, where it solved fewer positions. The test results are in the release notes of ShashChess 42.3 and Alexander 9.3.
-
-How the tree works:
-
-- a move of a node starts as a leaf, valued by a shallow alpha-beta search; the values of the moves of a node also give its policy (softmax);
-- a visited leaf is first searched deeper by alpha-beta, one ply per visit, then expanded (see "MCTS Multi Strategy");
-- the moves are selected with the PUCT formula; the value of a move mixes the minimax value of its subtree with the mean of the values backed up through it;
-- mates, tablebase results and stalemates are proven and propagated up the tree (MCTS-Solver);
-- the tree is kept from one move to the next and cleared with a new game. It may take as much memory as the Hash option (64 MB at least), in addition to the hash table. When it is full, the leaves are only searched deeper.
-
-In pure MCTS mode the "depth" sent to the GUI is the mean, over the visits, of the plies in the tree plus the depth of the leaf search, and "seldepth" is the deepest ply reached. After "go infinite" and "stop", the statistics of the root moves (win percentage, policy, visits) are printed as "info string" lines.
-
-#### MCTS by Shashin
-
-_Boolean, Default: False_ If activated, thanks to Shashin theory, the engine will use the MonteCarlo Tree Search for Petrosian high, high middle and middle positions, in the manner specified by the following parameters. The idea is to exploit Lc0 best results in those positions types, because Lc0 uses mcts in the search.
-MCTS is never used with 7 pieces or less, when a draw by repetition or by the fifty moves rule is near, or when the game is decided (an evaluation over five pawns, or after move 75).
-With MultiPV greater than 1 only the hybrid mode is used, where the main thread searches the lines with alpha-beta: with pure MCTS settings the search is then the usual alpha-beta one, because the tree would only report the lines without searching them.
-
-#### MCTSThreads
-
-_Integer, Default: 1, Min: 1, Max: 512_
-How many threads search with MCTS when the Shashin conditions hold. The main thread can be one of them: it depends on this number compared with Threads.
-
-- **MCTSThreads >= Threads: pure MCTS.** Every thread, the main one included, searches with MCTS and the move played is the one chosen by the tree. For example, Threads = 1 and MCTSThreads = 1 (the defaults) is a single thread pure MCTS search; Threads = 8 and MCTSThreads = 8 is a pure MCTS search with eight threads.
-- **MCTSThreads < Threads: hybrid.** The main thread searches with alpha-beta and plays its move; the helper threads from 1 to MCTSThreads search with MCTS, the remaining helpers with alpha-beta. For example, Threads = 8 and MCTSThreads = 3: the main thread and four helpers in alpha-beta, three helpers in MCTS.
-
-#### MCTS Multi Strategy 
-
-_Integer, Default: 20, Min: 0, Max: 100_ 
-The percentage of expansions among the visits of a leaf of the tree: a leaf is first searched deeper by alpha-beta, one ply per visit, and then expanded. With 100 every visit expands the tree (many nodes with shallow evaluations), with 0 only the root is expanded (few nodes with deep evaluations).
-
-#### MCTS Multi MinVisits
-
-_Integer, Default: 5, Min: 0, Max: 1000_
-The minimum number of visits given to every move of the root, whatever its prior, with any number of threads.
-
-#### MCTS Explore
-
-_Boolean, Default: False_ If activated, mcts is also performed for highly Tal type positions and Capablanca and Petrosian type positions.
-
-### Live Book section (thanks to Eman's author Khalid Omar for windows builds)
-
-#### LiveBook Proxy Url
-_String, Default: "" (empty string)_  
-The proxy URL to use for the live book. If empty, no proxy is used. The proxy should use the ChessDB REST API format.
-
-#### LiveBook Proxy Diversity
-_Boolean, Default: False_  
-If enabled, the engine will play a random (best) move by the proxy (query and not querybest action).
-
-#### LiveBook Lichess Token
-_String, Default: "" (empty string)_  
-Personal API token of a Lichess account. Since March 2026 the Lichess opening explorer (`explorer.lichess.org`) only answers authenticated requests, so this token is required by **LiveBook Lichess Games**, **LiveBook Lichess Masters** and **LiveBook Lichess Player**. Create it at https://lichess.org/account/oauth/token without selecting any scope: a token without scopes can only read public data. The Lichess Tablebase does not need it. If the token is missing or refused, the engine prints an `info string` and disables these live books until the LiveBook options are changed.
-
-#### LiveBook Timeout
-_Integer, Default: 5000, Min: 100, Max: 60000_  
-Maximum duration in milliseconds of a live book or online tablebase request (the lookup is done on the engine's clock). With a clock (or `go movetime`) a request also never takes more than half of the optimum time for the move, and the live books are not queried if less than 100 ms would be left for the request, so that a slow server cannot make the engine lose on time. After a network or server error the live book is paused for 30 seconds, after a rate limit (HTTP 429) for 60 seconds.
-
-#### LiveBook Lichess Games
-_Boolean, Default: False_  
-If enabled, the engine will use the Lichess live book by querying the Lichess API to access the game database available on the site. This option allows the engine to access a wide range of games played on Lichess to enhance its move choices. Requires **LiveBook Lichess Token**.  
-Only the games of the players in the rating band of the engine are used. The engine Elo is **UCI_Elo** / **ELO_CB** when **UCI_LimitStrength** / **LimitStrength_CB** is enabled, otherwise the engine maximum (3190):
-- **Beginner** (up to 1999): Lichess players rated 1200-1999
-- **Intermediate** (2000-2199): Lichess players rated 2000-2199
-- **Advanced** (2200-2399): Lichess players rated 2200-2499 (Lichess has no 2400 group)
-- **Expert** (2400-3190): Lichess players rated 2500 and more
-
-#### LiveBook Lichess Masters
-_Boolean, Default: False_  
-If enabled, the engine will use the Lichess live book specifically for masters' games. This allows the engine to analyze games played at a high level and utilize the best moves made by master-level players. Requires **LiveBook Lichess Token**.
-
-#### LiveBook Lichess Player
-_String, Default: "" (empty string)_  
-The Lichess player name to use for the live book. If left empty, the engine will not query for the specific player's game data. This option is useful for studying or adapting the engine to a particular player's style. Requires **LiveBook Lichess Token**.
-
-#### LiveBook Lichess Player Color
-_String, Default: "White"_  
-Specifies the color the engine will play as in the Lichess live book for the specified player.
-- **"White"**: The engine considers the games played by the specified player as White. When it's Black's turn, the move that performed best against the player will be chosen.
-- **"Black"**: The engine considers the games played by the specified player as Black. When it's White's turn, the move that performed best against the player will be chosen.
-- **"Both"**: The engine will always pretend to be the player, regardless of color, and choose the best-performing moves for the specified player.
-
-#### LiveBook ChessDB
-_Boolean, Default: False_  
-If enabled, the engine will use the ChessDB live book by querying the ChessDB API.
-
-#### LiveBook Depth
-_Integer, Default: 255, Min: 1, Max: 255_  
-Specifies the depth to reach using the live book in plies. The depth determines how many half-moves the engine will consider from the current position.
-
-#### LiveBook Width
-_Integer, Default: 1, Min: 1, Max: 20_  
-The opening live books (Proxy, ChessDB, Lichess Player, Lichess Games, Lichess Masters) choose the move at random, with the same probability, among the best move and at most **LiveBook Width** - 1 moves equivalent to it, as **Book N Width** does for the CTG/BIN books. With 1 (default) the best move is always played. Equivalent moves:
-- **ChessDB**: the moves ranked best (`!`, rank 2) by ChessDB, i.e. a few centipawns from the best one at most. The order is the ChessDB score.
-- **Lichess Player, Games and Masters**: the moves whose success rate (wins + draws / 2 for the side to move, the win probability of the Shashin zones) is in the same Shashin zone as the best move and that, as for the BIN books, have been played in at least 0.5% of the games. The order is the number of wins, then of draws.
-- **Proxy**: the proxy answers a single move (see **LiveBook Proxy Diversity**).
-
-The online tablebases always play the best move. The live books, as the CTG/BIN books, are not used with `go infinite`, `go mate`, `go depth` and `go nodes`; they are used when pondering, so that on a ponderhit the book move is played at once.
-
-#### ChessDB Tablebase
-_Boolean, Default: False_  
-If enabled, allows the engine to query the ChessDB API for Tablebase data, up to 7 pieces. This provides perfect endgame knowledge for positions with up to 7 pieces. The online tablebases are used only if the Syzygy tablebases cannot probe the position (missing files, **SyzygyProbeLimit** lower than the number of pieces, castling rights); with at most 7 pieces the opening live books are never used.
-
-#### Lichess Tablebase
-_Boolean, Default: False_  
-If enabled, allows the engine to query the Lichess API for Tablebase data, up to 7 pieces. This option also provides perfect endgame knowledge for positions with up to 7 pieces. As for **ChessDB Tablebase**, it is used only if the Syzygy tablebases cannot probe the position.
-
-#### ChessDB Contribute
-_Boolean, Default: False_  
-If enabled, allows the engine to store a move in the queue of ChessDb to be analyzed.
-
-### Full depth threads
-
-_Default 0, min 0, max 512_ The number of threads doing a full depth analysis (brute force). Useful in analysis of particular hard positions to limit the strong pruning's drawbacks. 
-
-### Anti Dancing Analysis
-_Boolean, Default: False_
-Solves one of the most annoying issues when analyzing with modern chess engines: the tendency to "dance" with pieces (repeating the position once or twice) before executing the actual winning plan. Engines normally do this to push the search horizon further or to burn the opponent's clock in practical play, resulting in unnecessarily long, confusing, and unreadable Principal Variations (PVs).
-When this option is set to True, ShashChess will strictly forbid any position repetition when it considers itself to be winning. The engine is forced to immediately discard repetitive maneuvers (scoring them as a draw) and must compute the most direct, linear, and human-readable path to convert the advantage.
-
-Usage Recommendations:
-Deep Analysis (ON): Highly recommended when analyzing games, studying openings, or trying to understand the core strategic plan of a position without useless tactical noise.
-Match Play & Tournaments (OFF): Must be disabled during actual games or engine-vs-engine matches. In some specific scenarios (like pawn endgames), triangulating to lose a tempo via repetition is mathematically the only way to win. If enabled during a game, the engine might throw away a win to avoid the repetition penalty.
-
-### Variety  (checkbox)
-
-Default is Off: no variety. The other values are "Standard" (no elo loss: randomicity in Capablanca zone) and Psychological (randomicity in Caos zones max).
-
-### Concurrent Experience
-
-_Boolean, Default: False_ 
-Set this option to true when running under CuteChess and you experiences problems with concurrency > 1
-When this option is true, the saved experience file name will be modified to something like experience-64a4c665c57504a4.bin
-(64a4c665c57504a4 is random). Each concurrent instance of BrainLearn will have its own experience file name, however, all the concurrent instances will read "experience.exp" at start up.
-
-### Persisted learning (checkbox)
-
-Default is Off: no learning algorithm. The other values are "Standard" and "Self", this last to activate the [Q-learning](https://youtu.be/qhRNvCVVJaA?list=PLZbbT5o_s2xoWNVdDudn51XM8lOuZ_Njv), optimized for self play. Some GUIs don't write the experience file in some game's modes because the uci protocol is differently implemented
-
-The persisted learning is based on a collection of one or more positions stored with the following format (similar to in memory Stockfish Transposition Table):
-
-- _best move_
-- _board signature (hash key)_
-- _best move depth_
-- _best move score_
-- _best move performance_ , a new parameter you can calculate with any learning application supporting this specification. An example is the private one, kernel of SaaS part of [Alpha-Chess](http://www.alpha-chess.com) AI portal. The idea is to update it based on pattern recognition concept. In the portal, you can also exploit the reports of another NLG (virtual trainer) application and buy the products in the digishop based on all this. This open-source part has the performance default, based on score and depth. You can align the performance by uci token quickresetexp. Clearly, even if already strong, this private learning algorithm is a lot stronger as demostrate here: [Graphical result](https://github.com/amchess/BrainLearn/tree/master/tests/6-5.jpg) The perfomance, in this case, is updated based on the latest Stockfish wdl model (score and material).
-
-This file is loaded in an hashtable at the engine load and saved when the engine receives the quit or ucinewgame uci command, and when a game is decided (see below).
-Persisted learning (Off included) and Experience Book can be changed without restarting the engine: when the experience file has to be reloaded, what was learned so far is saved first (unless Read only learning is on). Leaving Self in the middle of a game, what was learned in that game is saved as at the end of the game.
-When a search finds the game decided (more than 5 pawns, a mate, fewer than 5 pieces or beyond move 75), the experience is saved and learning pauses, for that game only: it resumes with ucinewgame or as soon as a `position` command does not continue that game (a new game, another position to analyse). The bench and speedtest commands neither use nor change the experience.
-When BrainLearn starts a new game or when we have max 8 pieces on the chessboard, the learning is activated and the hash table updated each time the engine has a best score
-at a depth >= 4 PLIES, according to Stockfish aspiration window.
-
-At the engine loading, there is an automatic merge to experience.exp files, if we put the other ones, based on the following convention:
-
-&lt;fileType&gt;&lt;qualityIndex&gt;.exp
-
-where
-
-- _fileType=experience_
-- _qualityIndex_ , an integer, incrementally from 0 on based on the file&#39;s quality assigned by the user (0 best quality and so on)
-
-N.B.
-
-Because of disk access, to be effective, the learning must be made at no bullet time controls (less than 5 minutes/game).
-
-**Note on Architecture Support for Reinforcement Learning**  
-The reinforcement learning feature (experience file) is supported on 64-bit little-endian architectures. The following 64-bit non-little-endian architectures are relatively rare and specialized:
-- **IBM z/Architecture** (mainframe systems)
-- **POWER** (PowerPC 64-bit, used in IBM servers)
-- **SPARC** (historically used in enterprise servers)
-
-These big-endian architectures are not currently supported. The experience file format uses native little-endian byte ordering, which is compatible with:
-- x86-64 (Intel/AMD processors)
-- ARM64 (Apple Silicon, modern smartphones and tablets)
-- RISC-V (in little-endian mode)
-- All other mainstream 64-bit little-endian platforms
-
-If you're using one of the specialized big-endian architectures, you may need to convert the experience files or disable the reinforcement learning feature.
-
-### Read only learning
-
-_Boolean, Default: False_ 
-If activated, the learning file is only read.
-
-### Experience Book
-
-_Boolean, Default: False_ 
-If activated, the engine will use the experience file as the book. In choosing the move to play, the engine will be based first on maximum depth, then on win probability and finally on the engine's internal score; the move is played only if its depth is at least Experience Book Min Depth and its win probability at least 50%. The UCI token “showexp” allows the book to display moves on a given position, the Show Experience button shows them in the GUI.
-
-### Experience Book Max Moves
-
-_Integer, Default: 100, Min: 1, Max: 100_
-The maximum number of moves the engine chooses from the experience book
-
-### Experience Book Min Depth
-
-_Integer, Default: 4, Min: 1, Max: 255_
-The min depth for the experience book
-
-### Show Experience
-
-_Button_
-Shows the experience of the current position (the one of the last `position` command) as `info string` lines: the experience file and the number of entries in memory, then the moves in the order of the Experience Book (depth, then win probability, then score), each with its depth, its value (internal units, as in the experience file; in brackets the score in centipawns or mate, as in the analysis) and its win probability. A move of the game in progress that was never searched is shown as "played, not searched": it is not saved. The experience is in memory only if Persisted learning is not Off or Experience Book is enabled.
-Arena and Shredder show the info strings in their engine window. The ChessBase GUIs do not show them: set **Debug Log File** and read them in the log. The console command `showexp` shows the same data.
-
-### Shashin section
-
-_Default: no option settled_
-The engine will determine dynamically the position's type starting from a "Capablanca/default
-positions".
-If one or more (mixed algorithms/positions types at the boundaries) of the seven following options
-are settled, it will force the initial position/algorithm understanding
-If, in the wdl model, we define wdl_w=Win percentage, wdl_d=Drawn percentage and Win probability=(2*wdl_w+wdl_d)/10, 
-we have the following mapping:
-
-| **WDL Range (W, D, L)**       | **Shashin Position’s Type**          | **Win Probability Range** | **Informator Symbols**| **Description**                                             |
-|-------------------------------|--------------------------------------|---------------------------|-----------------------|-------------------------------------------------------------|
-| [0, 3], [0, 4], [96, 100]    | High Petrosian                       | [0, 5]                  | -+                     | Winning: a decisive disadvantage, with the position clearly leading to victory.      |
-| [4, 6], [5, 8], [89, 95]     | High-Middle Petrosian                | [6, 10]                 | -+ \ -/+               | Decisive disadvantage: dominant position and likely winning.                      |
-| [7, 9], [9, 12], [80, 87]    | Middle Petrosian                     | [11, 15]                 | -/+                    | Clear disadvantage: a substantial positional advantage, but a win is not yet inevitable.                          |
-| [10, 12], [13, 16], [73, 79]  | Middle-Low Petrosian                 | [16, 20]                 | -/+ \ =/+              | Significant disadvantage: strong edge                   |
-| [13, 15], [17, 39], [66, 71]  | Low Petrosian                        | [21, 24]                 | =/+                    | Slight disadvantage with a positional edge, but no immediate threats.              |
-| [0, 30], [40, 99], [31, 64]  | Chaos: Capablanca-Petrosian          | [25, 49]                 | ↓                      | Opponent pressure and initiative: defensive position.        |
-| [0, 0], [100, 100], [0, 0]    | Capablanca                           | [50, 50]                 | =                      | Equal position. Both sides are evenly matched, with no evident advantage.           |
-| [30, 64], [40, 99], [0, 30]  | Chaos: Capablanca-Tal                | [51, 75]                 | ↑                      | Initiative: playing dictation with active moves and forcing ideas.                     |
-| [65, 71], [17, 39], [13, 15]   | Low Tal                              | [76, 79]                 | +/=                    | Slight advantage: a minor positional edge, but it’s not significant.                    |
-| [72, 78], [13, 16], [10, 12]  | Middle-Low Tal                       | [80, 84]                 | +/= \ +/-              |  Slightly better, tending toward a clear advantage. The advantage is growing, but the position is still not decisive.            |
-| [79, 87], [9, 12], [7, 9]    | Middle Tal                           | [85, 89]                 | +/-                    | Clear advantage: a significant edge, but still with defensive chances.                          |
-| [88, 95], [5, 8], [4, 6]      | High-Middle Tal                      | [90, 94]                 | +/- \ +-               | Dominant position, almost decisive, not quite winning yet, but trending toward victory.                           |
-| [96, 100], [0, 4], [0, 3]    | High Tal                             | [95, 100]                | +-                     | Winning: a decisive advantage, with victory nearly assured.   |
-| In particular, [33, 33], [33, 33], [33, 33]                   | Chaos: Capablanca-Petrosian-Tal | (Unclassified)                   | ∞                      | Total chaos: unclear position, dynamically balanced, with no clear advantage for either side and no clear positional trends.                       |
-
-N.B.
-The wdl model also takes into account the history of the position at which a move has been calculated.
-So, it's more effective than the cp. 
-
-#### Tal
-
-Attack position/algorithm
-
-#### Capablanca
-
-Strategical algorithm (for quiescent positions)
-
-#### Petrosian
-
-Defense position/algorithm (the "reversed colors" Tal)
-
-## Acknowledgments
-
-- Kozlov Sergey Aleksandrovitsch for his very interesting patch and code on Sugar engine
-- Omar Khalid for his great experience in microsoft c/cpp programming environment
-- Alexei Chernakoff for his pretious suggestions about the android version and its contribution to it
-- Dariusz Domagala for the Mac version
-- The BrainFish, McBrain, CorChess, CiChess and Crystal authors for their very interesting derivative
-- Obviously, the chess theorician Alexander Shashin, whithout whom I wouldn't had the idea of this engine
-
-Stockfish community
-
-## Alexander team
-- engine owner and main developer: ICCF IM Andrea Manzo (https://www.iccf.com/player?id=241224)
-- IM Yohan Benitah for his professional chess understanding and help in testing against neural networks 
-- official tester: ICCF CCE and CCM Maurizio Platino (https://www.iccf.com/player?id=241094)
-- official tester: Maurizio Colbacchini, FSI 1N
-- official tester and concept analyst: ICCF GM Fabio Finocchiaro (https://www.iccf.com/player?id=240090), 2012 ICCF world champion 
-- official tester Dennis Marvin (NDL) (overall the online learning)
-- tester and concept analyst: ICCF GM Matjas Pirs (https://www.iccf.com/player?id=480232), for his great experience and tests on positions analysis in different game's phases
-
-
-
-Sorry If I forgot someone.
-
-<h1 align="center">Stockfish</h1>
-
-## Overview
-
-[![Build Status](https://travis-ci.org/official-stockfish/Stockfish.svg?branch=master)](https://travis-ci.org/official-stockfish/Stockfish)
-[![Build Status](https://ci.appveyor.com/api/projects/status/github/official-stockfish/Stockfish?branch=master&svg=true)](https://ci.appveyor.com/project/mcostalba/stockfish/branch/master)
-
-[Stockfish](https://stockfishchess.org) is a free, powerful UCI chess engine
-derived from Glaurung 2.1. Stockfish is not a complete chess program and requires a
-UCI-compatible graphical user interface (GUI) (e.g. XBoard with PolyGlot, Scid,
-Cute Chess, eboard, Arena, Sigma Chess, Shredder, Chess Partner or Fritz) in order
-to be used comfortably. Read the documentation for your GUI of choice for information
-about how to use Stockfish with it.
-
-The Stockfish engine features the classical evaluation based on handcrafted terms. 
-The classical evaluation runs efficiently on almost all CPU architectures.
-
-
-## Files
-
-This distribution of Stockfish consists of the following files:
-
-  * Readme.md, the file you are currently reading.
-
-  * Copying.txt, a text file containing the GNU General Public License version 3.
-
-  * src, a subdirectory containing the full source code, including a Makefile
-    that can be used to compile Stockfish on Unix-like systems.
-
-## UCI options
-
-Currently, Stockfish has the following UCI options:
-
-  * #### Threads
-    The number of CPU threads used for searching a position. For best performance, set
-    this equal to the number of CPU cores available.
-
-  * #### Hash
-    The size of the hash table in MB. It is recommended to set Hash after setting Threads.
-
-  * #### Ponder
-    Let Stockfish ponder its next move while the opponent is thinking.
-
-  * #### MultiPV
-    Output the N best lines (principal variations, PVs) when searching.
-    Leave at 1 for best performance.
-
-  * #### UCI_AnalyseMode
-    An option handled by your GUI.
-
-  * #### UCI_Chess960
-    An option handled by your GUI. If true, Stockfish will play Chess960.
-
-  * #### UCI_ShowWDL
-    If enabled, show approximate WDL statistics as part of the engine output.
-    These WDL numbers model expected game outcomes for a given evaluation and
-    game ply for engine self-play at fishtest LTC conditions (60+0.6s per game).
-
-  * #### UCI_LimitStrength
-    Enable weaker play aiming for an Elo rating as set by UCI_Elo. This option overrides Skill Level.
-
-  * #### UCI_Elo
-    If enabled by UCI_LimitStrength, aim for an engine strength of the given Elo.
-    This Elo rating has been calibrated at a time control of 60s+0.6s and anchored to CCRL 40/4.
-
-  * #### Skill Level
-    Lower the Skill Level in order to make Stockfish play weaker (see also UCI_LimitStrength).
-    Internally, MultiPV is enabled, and with a certain probability depending on the Skill Level a
-    weaker move will be played.
-
-  * #### SyzygyPath
-    Path to the folders/directories storing the Syzygy tablebase files. Multiple
-    directories are to be separated by ";" on Windows and by ":" on Unix-based
-    operating systems. Do not use spaces around the ";" or ":".
-
-    Example: `C:\tablebases\wdl345;C:\tablebases\wdl6;D:\tablebases\dtz345;D:\tablebases\dtz6`
-
-    It is recommended to store .rtbw files on an SSD. There is no loss in storing
-    the .rtbz files on a regular HD. It is recommended to verify all md5 checksums
-    of the downloaded tablebase files (`md5sum -c checksum.md5`) as corruption will
-    lead to engine crashes.
-
-  * #### SyzygyProbeDepth
-    Minimum remaining search depth for which a position is probed. Set this option
-    to a higher value to probe less agressively if you experience too much slowdown
-    (in terms of nps) due to TB probing.
-
-  * #### Syzygy50MoveRule
-    Disable to let fifty-move rule draws detected by Syzygy tablebase probes count
-    as wins or losses. This is useful for ICCF correspondence games.
-
-  * #### SyzygyProbeLimit
-    Limit Syzygy tablebase probing to positions with at most this many pieces left
-    (including kings and pawns).
-
-  * #### Move Overhead
-    Assume a time delay of x ms due to network and GUI overheads. This is useful to
-    avoid losses on time in those cases.
-
-  * #### Slow Mover
-    Lower values will make Stockfish take less time in games, higher values will
-    make it think longer.
-
-  * ####  Minimum Thinking Time (old Stockfish option restored)
-	Search for at least x ms per move.
-	
-  * #### nodestime
-    Tells the engine to use nodes searched instead of wall time to account for
-    elapsed time. Useful for engine testing.
-
-  * #### Clear Hash
-    Clear the hash table.
-
-  * #### Debug Log File
-    Write all communication to and from the engine into a text file.
-
-## A note on classical evaluation
-
-It assigns a value to a position that is used in alpha-beta (PVS) search
-to find the best move. The classical evaluation computes this value as a function
-of various chess concepts, handcrafted by experts, tested and tuned using fishtest.
-
-In Alexander these concepts form an ontology (see *Chess School*): the algorithms that recognise the
-features of a position are the detailed part and never change, while the concepts, their weights, the
-constants and the principles are the generic part, which a chess school can specialise and extend.
-
-# Trace (eval command) infos
-
-The UCI command `eval` prints the static analysis of the current position. From Alexander 9 the
-output has two parts, in this order:
-
-1. **The Master's Verdict**: the position explained in plain language, for the player
-   (see [The Master's Verdict](#the-masters-verdict)).
-2. **Technical parameters and details**: the data the verdict is built from, after the separator
-
-   ```
-   ################################################################
-   ####            TECHNICAL PARAMETERS AND DETAILS            ####
-   ####   (data behind the verdict above, for deeper study)    ####
-   ################################################################
-   ```
-
-   It is the trace of the previous versions (the modules of the [Metrics Table](#metrics-table),
-   printed unchanged) with new blocks: the advanced modules of each element, the detailed
-   evaluation matrix and the counterfactual analysis (plans). See
-   [Technical parameters and details](#technical-parameters-and-details).
-
-**It is a static analysis.** `eval` does not search. Every value comes from the static (classical)
-evaluation; the "what if" probes (a move, a trade, a pass) are resolved only by a small quiescence
-search (captures that do not lose material, evasions when in check). A static analysis has a meaning
-only in a **quiescent** position, so `eval` first checks it (see [Quiescence](#quiescence)) and
-produces the analysis only if the position is quiescent. The plan of the verdict can still differ
-from the best move found by a search (`go`).
-
-**Strength and content.** With `UCI_LimitStrength` (or `LimitStrength_CB`) the engine evaluates
-only what a player of the chosen Elo takes into account (Handicap mode), and the trace shows only
-those terms: pawn structure and passed pawns from 2000 Elo, Winnable (initiative) from 2200,
-material imbalances from 2400. Without the limit every term is evaluated.
-
-**In check.** A position in check is not quiescent: `eval` prints only the quiescence block (up to
-Alexander 9.4 a traced analysis marked as indicative was printed; up to 8.2 the single line
-`Final evaluation: none (in check)`).
-
-**Units and point of view.** Centipawns on the UCI scale (`cp`), from White's point of view unless
-a line says otherwise. The verdict is addressed to the side to move ("you", "your").
-
-## Quiescence
-
-Static analysis (the evaluation, the Master's Verdict, the school's view, the technical modules)
-describes a position correctly only if nothing is pending on the board. `eval` therefore first decides
-whether the position is **quiescent**:
-
-> A position is quiescent when the side to move has a legal move and is not in check, the side to move
-> has no **tactic**, and the opponent has no **threat**. A tactic is a move (quiet, check or capture)
-> that, against every reply, mates or wins material (at least a pawn), the captures and checks that
-> follow included, and whose gain survives the defender's quiet resources. A threat is a tactic the
-> opponent would have if the side to move passed: quiet threats (forks, double attacks, discovered
-> attacks, mate threats) are included.
-
-If the position is quiescent, the trace opens with the block below and continues as usual. If it is
-not, the block says why and **the static analysis is not produced**, because it would describe a position
-in flux; only the details of the algorithm follow. Search the position (`go`) instead.
-
-```
-================================================================
->>> QUIESCENCE: NOT QUIESCENT <<<
-  - Black threatens, if it were its move: d4c2 e1d1 c2a1, winning 500 cp of material.
-STATIC ANALYSIS HAS NO MEANING HERE, so it is not produced: the evaluation, the
-Master's Verdict, the school's view and the technical modules would describe a
-position in flux. Search the position (go), or evaluate the quiet position that
-follows the forced play.
-================================================================
+### Install Dependencies
+
+```bash
+pip install -r requirements.txt
+# Flow K only: the reader of the monthly Lichess broadcast database (.pgn.zst)
+pip install zstandard
 ```
 
-The algorithm (the side to move is "us"; every step is printed in `=== QUIESCENCE ANALYSIS ===`):
+## 📂 Project Structure
 
-| Step | What it does |
-|------|--------------|
-| 0. Terminal | No legal move: checkmate or stalemate (status **TERMINAL**). |
-| 1. Check | Us in check: the reply is forced, not quiescent. |
-| 2. Tactics of us | Tactical search: every legal move of ours, every legal reply, then a quiescence search for us (captures with SEE >= 0 and promotions, and at its first ply the quiet checks, so that mates in two and forks with check are seen; all evasions in check; no legal move in check is mate). Alpha-beta on the material only (P 100, N 300, B 300, R 500, Q 900): the positional terms would make any move look like a gain. A material gain of at least a pawn is then **verified** by a null-window search of five full plies, which gives the defender its quiet resources (in the Ruy Lopez, 4.Bxc6 dxc6 5.Nxe5 seems to win a pawn and is refuted by 5...Qd4); a gain that does not survive it is reported as refuted. |
-| 3. Threats of them | The same search for the opponent after a null move. |
-| 4. Tension | The even exchanges available to us (SEE = 0): reported, they do not change the material. |
-| 5. Verdict | **QUIESCENT** only if steps 0-3 find nothing, otherwise **NOT QUIESCENT** with the reasons. |
+The project is organized into two main packages: `main_human_analyzer` (Core logic for stats/avatar/batch processing) and `human_analytics` (Logic for Narrative Flow C & Corrective Flow D).
 
-The horizon is two full plies plus the captures and checks that follow (five plies for the
-verification): combinations that need two quiet moves of the attacker are not "static" any more and are
-left to the search. The cost is small (a few thousand nodes of a material-only search, a fraction of a
-second).
-
-## The Master's Verdict
-
-It opens with `>>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<` and
-`Seen from <side>'s side: <side> is to move.`, then:
-
-| Section | What it says | How to use it |
-|---------|--------------|---------------|
-| **OVERALL EVALUATION** | Evaluation (White's point of view) and expected score; material; quiet or sharp position; what counts most, term by term (king safety, threats, mobility, pawn structure, passed pawns, space), then the dynamic terms (mobility, king safety, threats) and the structural ones in cp; game phase, from the material on the board (material phase, and the stage by the move number, which can differ); most likely result; Shashin's advice and zone. | Choose the character of your play: maneuvering, concrete calculation, defence. |
-| **EVALUATION FACTORS** | The terms in favour of each side (cp), the terms of the pieces said with their owner ("the poor placement of Black's bishop" when only Black has one), and the prospects in the middlegame against the endgame. | Keep the pieces or simplify. |
-| **URGENT MATTERS** | Check, the opponent's threat (what he would do if you passed), an immediate tactic; otherwise "Nothing urgent". | Deal with it before anything else. |
-| **PIECE EVALUATION** | The first task, improving your least effective piece, then your most effective one (their value against the equivalent enemy pieces: a piece without counterpart is chosen only when no other is left), the opponent's problem piece and best unit; bad bishops, knights on outposts, rooks on open files or on the seventh rank, the bishop pair. | Makogonov's principle: improve your worst piece. |
-| **TRADES AND SIMPLIFICATION** | One advice: the rule of the material (ahead: trade pieces; behind: avoid trades), the trades against it said as exceptions; an exchange named only when it is worth at least 30 cp (50 against the rule) and between pieces in contact or out of their starting squares; the queens kept on when the enemy king is exposed; no trade named in check or under a threat. Then every value in numbers, as the static evaluation gives it (best and worst exchange, queen trade, all the rooks), which the advice weighs with the material and the kings. | Choose your trades. |
-| **GEOMETRY AND STRUCTURE** | Pawns (weaknesses, passed pawns and the ones protected by a pawn, tension, breaks), space and files, key squares (the outposts, said as such when the side has no knight; the square where a piece would stand best). | Targets, outposts, the files for the rooks. |
-| **KING SAFETY** | Your king and the enemy king (shield, attacks around them). | Attack or defend first. |
-| **THE PLAN** | The move to play, with the evaluation after it and why; the alternatives; the next steps; prophylaxis (the opponent's most useful idea). | The concrete plan of the next moves. |
-| **IN A NUTSHELL** | A few short lines: who is better and with what material; the elements that decide (the kings, the passed pawns that decide, the weak pawns); the move to play and the piece to improve; the trades in one line. | The summary to remember. |
-
-With a forced mate (for or against the side to move) the verdict is short: the evaluation, the plan
-and the summary. With no legal move (checkmate, stalemate) there is no verdict: the quiescence block
-says TERMINAL.
-
-### The school's view
-
-With a *Chess School* other than `base`, the verdict is followed by a section that opens with a line of
-64 `=` and `>>> THE SCHOOL'S VIEW: <school> <<<`, and ends with a line of 64 `=`:
-
-| Section | What it says |
-|---------|--------------|
-| **EMPHASIS** | The concepts the school weights differently from the base (percent, middlegame/endgame). |
-| **HOW THE SCHOOL READS THE POSITION** | The concepts of the evaluation that matter here, in the words of the school, by importance. |
-| **PRINCIPLES OF THE SCHOOL THAT APPLY** | Every principle that applies, for each side: value (cp), its sentence with the squares it is about, and its source (game, book). |
-| **EXCEPTIONS, PRIORITIES AND REQUIREMENTS** | The principles that are relevant but do not apply, and why: their exception holds, a stronger principle prevails, or a concept or principle they require is missing. |
-| **CONNECTIONS BETWEEN THE CONCEPTS** | The relations of the ontology that are visible in the position (a concept that favours, opposes or still lacks another). |
-| **IN THE SCHOOL'S WORDS** | Which side the principles of the school favour, and by how much. |
-
-With `base` this section is not printed and the output is the same as before.
-
-## Technical parameters and details
-
-| Block | Content |
-|-------|---------|
-| **GENERAL INFORMATION** | As before: final evaluation (cp and win probability), Shashin zone, game phase. |
-| **ADVANCED GENERAL MODULES** | *New*: side to move and its win probability, strategic outlook of the zone, phase advantage (sum of all the terms, middlegame against endgame). |
-| **QUIESCENCE ANALYSIS** | *New*: the steps of the quiescence algorithm (see [Quiescence](#quiescence)): terminal position, check, the tactics of the side to move and the threats of the opponent (line, material won or mate, refuted gains, nodes), the tension, the verdict. It follows the evaluation matrix. |
-| **DETAILED EVALUATION MATRIX (cp)** | *New*: every term for White, for Black and the net advantage, MG and EG, and the raw total. |
-| **Element rows and SUBELEMENTS** | As before (see the [Metrics Table](#metrics-table)): Material, Imbalances, Pawns, Passed, Knights, Bishops, Rooks, Queens, King safety, Threats, Mobility, Space, Winnable. |
-| **ADVANCED ... MODULES** | *New*, after each element: its score per colour (cp), the diagnostics of the element (outposts, open files, blockades, color complexes...), what changes in simplified scenarios (for example after a queen trade) and an **OTB STRATEGIC SYNTHESIS** (Theory / Action). |
-| **KING SAFETY & THREATS SUBELEMENTS** | *New*: king safety (pawn shelter, attackers) and tactical threats (hanging pieces, forks, pins) per colour, their audit and the effect of a queen trade. |
-| **CHESS SCHOOL** | *New*: the active school and the files it is made of, the number of principles and of constants changed, and the concepts realised by each side, and the table of the relevant principles (concept, side, outcome: applied, exception, overridden or blocked, by what, MG, EG, total, scale, squares). With `base` one line says that the original evaluation is in use. The **School** row of the evaluation matrix is the sum of the principles. |
-| **FINAL SUMMARY**, **ADVANCED MAKOGONOV MODULES** | Makogonov ranking, as before; *new*: the direction in which to reroute the worst piece (in the endgame the king too) and the most valuable piece. |
-| **Legal moves sorted by static activity**, **Best move** | As before, but every move is now evaluated with the quiet evaluation (captures resolved): a capture no longer looks winning when the recapture is on the board. |
-| **COUNTERFACTUAL ANALYSIS: PLANS** | *New*: 1. piece values by ablation (what each piece is worth here) and their efficiency; 2. trade advisor; 3. threats (what the opponent would do if the side to move passed); 4. candidate plans (quiet value, gain against passing, why); 4b. two-ply check (after the opponent's best reply); 5. pawn breaks and tension; 6. maneuvers (Makogonov); 7. the opponent's ideas (prophylaxis). |
-
-Also corrected in Alexander 9: the trace never takes the lazy exits of the evaluation (before, in
-unbalanced positions, mobility, king safety, threats and space could be left at zero in the trace).
-
-The formal syntax (EBNF) and the semantics of the classical modules are in
-[doc/AlexanderTraceSpecification.docx](doc/AlexanderTraceSpecification.docx).
-
-## Metrics Table
-
-The classical modules of the technical part, and what each level of player can take from them:
-
-| Section | Element / Sub-Element | Utility for Beginner (The "What") | Utility for Intermediate (The "Why") | Utility for Advanced (The "How") | Utility for Expert (The "How and Beyond") |
-|---------|----------------------|-----------------------------------|--------------------------------------|----------------------------------|------------------------------------------|
-| **1. General Information** | | | | | |
-| | Final evaluation | Look at the score: + is advantage for White, - for Black. The percentage tells you who is more likely to win. | Understand the magnitude of the advantage. A score of +1.00 is like having an extra pawn. Use the percentage to understand how difficult it is to convert the advantage. | Analyze the stability of the evaluation. If it changes a lot, the position is tactical and uncertain. If stable, the advantage is strategic and solid. | Relate the evaluation to the engine's WDL (Win-Draw-Loss) model to understand conversion probabilities with perfect play. |
-| | Shashin Zone | Tells you what "type" of position it is: Tal (attack), Petrosian (defense), Capablanca (strategy/endgame). | Use the classification to orient your general plan. If it's "Tal", look for tactical opportunities. If "Petrosian", improve safety. | Adapt move choices to the style required by the zone. In a "Capablanca" position, prioritize long-term plans and structures. | Integrate Shashin classification with other metrics (e.g., Density, Center) for holistic understanding and to anticipate phase transitions. |
-| | Game Phase | Indicates if you're in Opening, Middlegame, or Endgame. | Understand how piece values and plans change. King safety is vital in middlegame, king activity is crucial in endgame. | Use game phase to interpret the terms table scores (MG vs EG) and understand which advantages are long-term. | Analyze the numerical phase value to predict the exact transition point and prepare the position for the next phase. |
-| **2. Summary Table** | | | | | |
-| | Terms Table (MG/EG/Total) | Look at the "Total" column to see who has advantage and in which category (e.g., "White wins due to Mobility"). | Compare MG (middlegame) and EG (endgame) values. A "Pawns" advantage might be more important in EG, while "Threats" is crucial in MG. | Analyze individual values to identify the precise source of advantage/disadvantage and build a plan to accentuate or neutralize it. | Look for significant discrepancies between terms. High "Mobility" but low "King Safety" indicates dynamic but risky advantage. |
-| **3. Material Analysis** | | | | | |
-| | Bishop Pair | Tells you if you have the "bishop pair", which is usually an advantage. | Understand that the bishop pair is strong in open positions. Try to open the game if you have it, or keep it closed if your opponent has it. | Quantify the bishop pair advantage from the summary table and plan how to use it to control key diagonals. | Evaluate the strength of the pair relative to pawn structure. If pawns are blocked on the wrong color, the advantage may be null or negative. |
-| | Material Imbalances | Shows non-standard exchanges (e.g., Rook vs. Bishop+Knight) and tells you who benefits. | Learn the characteristics of common imbalances. A Queen is often stronger than two Rooks in complex positions, but weaker in simple endgames. | Base your strategy on the imbalance. If you have minor pieces against a Rook, try to create outposts and exploit their flexibility. | Analyze the imbalance based on piece coordination. The numerical value is only a guide; the pieces' ability to work together is decisive. |
-| **4. Pawn Structure** | | | | | |
-| | Islands, doubled, isolated, etc. | Identify weaknesses in your pawns and your opponent's. Fewer weaknesses are better. | Understand that every weakness is a potential target. An isolated pawn can be attacked, a backward pawn can be blocked. | Formulate a long-term plan based on weaknesses. If opponent has an isolated pawn, concentrate your pieces to attack it. | Evaluate weaknesses dynamically. A doubled pawn can be a weakness, but can also control important squares or open a file. |
-| | Weak squares | Indicates squares in your position not defended by pawns that the opponent could use. | Understand that a weak square is a "hole" in your position, an invitation for enemy pieces to settle there (outpost). | Develop a plan to control opponent's weak squares with your pieces, or to cover yours with defensive maneuvers. | Use the concept of "weak square complex" (e.g., all light squares) to strategically dominate the opponent. |
-| **5. Passed Pawns** | | | | | |
-| | Position and classification | Tells you if you have a "passed pawn", a pawn that cannot be stopped by opponent's pawns. It's a very strong threat. | Distinguish between a strong passed pawn (supported) and a weak one (blocked, easy to attack). Understand the importance of the promotion "race". | Evaluate the real threat of the pawn based on its distance from promotion and opponent king's control of the promotion square. | Use the passed pawn not only as a promotion threat, but also to divert opponent's pieces and create weaknesses elsewhere on the board. |
-| **6. Line Control** | | | | | |
-| | Open files and diagonals | Suggests where to place your heavy pieces (Rooks, Queen) and Bishops to be more effective. | Apply the principle: occupy open files with Rooks to penetrate enemy territory. Use open diagonals for Bishops. | Coordinate your pieces to simultaneously control multiple lines, creating unsustainable pressure and multiple threats. | Evaluate line control relative to entry points. An open file is useless if all entry squares are controlled by the opponent. |
-| **7. Dvoretsky's Rule** | | | | | |
-| | Opposite-colored bishop endgames | Warns you that you're in an opposite-colored bishop endgame, which often ends in a draw even with an extra pawn. | Understand the drawing tendencies, but also attacking possibilities if other pieces remain. The side with initiative can create threats the other bishop cannot parry. | Apply Dvoretsky's rules: if you're winning, create a passed pawn; if you're losing, build a fortress and block opponent's pawns. | Analyze pawn positions relative to bishop colors. Pawns blocked on the same color as your bishop are weak and limit the piece. |
-| **8. Packing Density** | | | | | |
-| | Density calculation and Shashin analysis | Indicates if the position is "dense" (crowded) or "sparse" (open). | In dense positions, Knights are often superior to Bishops. In sparse positions, Bishops and Rooks dominate. | Use density to decide which pieces to exchange. In a dense position, try to trade your opponent's "bad" bishop. | Link density to Shashin Zone. A "dense" and "Tal" position suggests an attack with sacrifices to open lines. |
-| **9. Center Analysis** | | | | | |
-| | Center type | Tells you if the center is Open, Closed, Static, mobile or Dynamic. This determines the general plan. | Learn typical plans: in closed centers, attack on the wings. In open centers, piece play and king safety are fundamental. | Choose moves that fit the center type. In a dynamic center, priority is initiative and precise calculation of variations. | Plan center transformation. Try to open a closed center to your advantage or block a dynamic center if under pressure. |
-| **10. Makogonov Ranking** | | | | | |
-| | Unit ranking and Piece to improve | Shows your "worst" or least active piece. Try to find it a better square. | Apply the principle of "improving the worst-placed piece". Often, activating a passive piece improves the entire position. | Use this ranking as a concrete guide for your next 2-3 moves, focusing on activating the identified piece. | Consider the ranking prophylactically: identify opponent's worst piece and plan how to prevent its improvement. |
-| **11. Mobility by Areas** | | | | | |
-| | Distribution and Kasparov's Principle | Shows which part of the board your pieces have more freedom of movement (queenside, center, kingside). | Apply Kasparov's principle: attack where you have more mobility. If your pieces are more active on the kingside, that's where you should create threats. | Use mobility analysis to decide where to make pawn breaks, opening lines for your most active pieces. | Analyze the "delta" of mobility. A slight advantage is not enough; look for areas with strong mobility imbalance to launch a decisive attack. |
-| **12. Space Analysis** | | | | | |
-| | Space per area and Area control | Tells you if you have more "space" than your opponent. Having more space is an advantage because your pieces move more easily. | Understand that a space advantage limits opponent's options. Try to "suffocate" their pieces and prevent coordination. | Transform space advantage into an attack. Use extra space to reorganize your pieces and create pressure points on the enemy's weak side. | Manage the risk of overextension. A large space advantage can also create weaknesses that an experienced opponent can exploit with counterplay. |
-| **13. Expansion Factor** | | | | | |
-| | Center of gravity and Expansion delta | Measures how far your pieces have advanced into enemy territory. The more advanced, the more aggressive you are. | Link expansion to initiative. Whoever has the more advanced "center of gravity" usually dictates the game's pace. | Use this metric in "Capablanca" (strategic) positions to evaluate who is making territorial progress. If behind, consolidate; if ahead, keep pushing. | Evaluate the stability of your center of gravity. Overly advanced pieces without adequate support can become targets and turn into weaknesses. |
-| **14. Ordered Legal Moves** | | | | | |
-| | Complete list and Activity score | The first move in the list is the best one for the static evaluation (no search: tactics beyond the captures are not seen). | Look at the first 2-3 moves. If their scores are very similar, you have more than one good option. If one move is clearly superior, it's almost certainly best. | Examine the entire list to find interesting "candidate" moves the engine doesn't rank first but might better fit your style or a long-term plan. | Analyze move ordering to understand engine heuristics. A tactical move (capture, check) will always be on top, but a quiet move with a good score is strategically very significant. |
-
-## Reading the output of eval from a program
-
-- Read the output up to the `readyok` that answers an `isready` sent right after `eval`: the last
-  line depends on the version (from Alexander 9 the counterfactual analysis follows `Best move:`).
-- The output opens with a block between two lines of 64 `=` that starts with
-  `>>> QUIESCENCE: <status> <<<`, where the status is `QUIESCENT`, `NOT QUIESCENT` or `TERMINAL`. Only
-  with `QUIESCENT` does the static analysis follow; otherwise only `=== QUIESCENCE ANALYSIS ===` follows.
-- The verdict is everything before the `TECHNICAL PARAMETERS AND DETAILS` separator: it starts after
-  `>>> COMPLETE HUMAN EVALUATION (The Master's Verdict) <<<` and ends with a line of 64 `=`.
-  With a chess school, the line of 64 `=` and `>>> THE SCHOOL'S VIEW: ... <<<` that may follow open the
-  school's view, which also ends with a line of 64 `=`.
-- The lines of the older trace are printed unchanged. Every block added by Alexander 9 starts with a
-  line of 64 `=` followed by a title `=== ... ===`, and runs up to the next element row
-  (`Name | mg eg total |`), `FINAL SUMMARY` or `Legal moves sorted by static activity`; the
-  counterfactual analysis runs to the end. Besides these, `=== ADVANCED GENERAL MODULES ===` and the
-  evaluation matrix come between `=== GENERAL INFORMATION ===` and the `ELEMENT | MG EG Total` header.
-  A parser written for the older trace can skip all of them.
-- In check, and in any position that is not quiescent, there is no static analysis: see the first item.
-
-## What to expect from Syzygybases?
-
-If the engine is searching a position that is not in the tablebases (e.g.
-a position with 8 pieces), it will access the tablebases during the search.
-If the engine reports a very large score (typically 153.xx), this means
-that it has found a winning line into a tablebase position.
-
-If the engine is given a position to search that is in the tablebases, it
-will use the tablebases at the beginning of the search to preselect all
-good moves, i.e. all moves that preserve the win or preserve the draw while
-taking into account the 50-move rule.
-It will then perform a search only on those moves. **The engine will not move
-immediately**, unless there is only a single good move. **The engine likely
-will not report a mate score even if the position is known to be won.**
-
-It is therefore clear that this behaviour is not identical to what one might
-be used to with Nalimov tablebases. There are technical reasons for this
-difference, the main technical reason being that Nalimov tablebases use the
-DTM metric (distance-to-mate), while Syzygybases use a variation of the
-DTZ metric (distance-to-zero, zero meaning any move that resets the 50-move
-counter). This special metric is one of the reasons that Syzygybases are
-more compact than Nalimov tablebases, while still storing all information
-needed for optimal play and in addition being able to take into account
-the 50-move rule.
-
-## Large Pages
-
-Stockfish supports large pages on Linux and Windows. Large pages make
-the hash access more efficient, improving the engine speed, especially
-on large hash sizes. Typical increases are 5..10% in terms of nodes per
-second, but speed increases up to 30% have been measured. The support is
-automatic. Stockfish attempts to use large pages when available and
-will fall back to regular memory allocation when this is not the case.
-
-### Support on Linux
-
-Large page support on Linux is obtained by the Linux kernel
-transparent huge pages functionality. Typically, transparent huge pages
-are already enabled and no configuration is needed.
-
-### Support on Windows
-
-The use of large pages requires "Lock Pages in Memory" privilege. See
-[Enable the Lock Pages in Memory Option (Windows)](https://docs.microsoft.com/en-us/sql/database-engine/configure-windows/enable-the-lock-pages-in-memory-option-windows)
-on how to enable this privilege, then run [RAMMap](https://docs.microsoft.com/en-us/sysinternals/downloads/rammap)
-to double-check that large pages are used. We suggest that you reboot
-your computer after you have enabled large pages, because long Windows
-sessions suffer from memory fragmentation which may prevent Stockfish
-from getting large pages: a fresh session is better in this regard.
-
-## Compiling Stockfish yourself from the sources
-
-Stockfish has support for 32 or 64-bit CPUs, certain hardware
-instructions, big-endian machines such as Power PC, and other platforms.
-
-On Unix-like systems, it should be easy to compile Stockfish
-directly from the source code with the included Makefile in the folder
-`src`. In general it is recommended to run `make help` to see a list of make
-targets with corresponding descriptions.
-
-```
-    cd src
-    make help
-    make build ARCH=x86-64-modern
+```text
+PROJECT_ANALYSIS/
+│
+├── 📜 main.py                    # Entry point (CLI Argument Parsing)
+├── 📜 livebook_proxy.py          # Universal Local Proxy Server for Lichess/ChessDB/EGTB
+├── 📜 requirements.txt           # Dependencies (chess, requests, etc.)
+├── 📜 README.md                  # Documentation
+├── 📜 verifica_scheda.py         # Card contract: the numbers of two cards or snapshots (golden master)
+├── 📜 verifica_profilo.py        # A competitive profile checked again against its evidence
+├── 📜 verifica_forza_avatar.py   # Strength test of an avatar against the engine without avatar
+│
+├── 📂 src/
+│   │
+│   ├── 📂 human_analytics/       # FLOW C & D: Narrative, Psychological & Corrective Analysis
+│   │   ├── 📜 chessdb_client.py         # [Flow D] ChessDB API Client
+│   │   ├── 📜 coordinator.py            # [Flow C] Orchestrates the Flow C pipeline
+│   │   ├── 📜 flow_d_coordinator.py     # [Flow D] Orchestrates Flow D (Corrective Coach)
+│   │   └── ...                          # Other Flow C/D modules
+│   │
+│   └── 📂 main_human_analyzer/   # FLOW A/B/E/F/G/H/I/J/K/L/M: Statistical Analysis, Batch & Generator Logic
+│       ├── 📜 after_snapshot.py         # [Flow B] After-move snapshot for PGNs already annotated (--add-after-snapshot)
+│       ├── 📜 avatar_fidelity.py        # [Flow M] Style fidelity of an avatar on games it has never seen (promotion)
+│       ├── 📜 card_contract.py          # [Flows A/B] Contract of the card: the snapshot of its numbers
+│       ├── 📜 card_games.py             # [Flows A/B/L] Games of the card: references, card-games block, player PGN
+│       ├── 📜 cli_parser.py             # Shared CLI argument definitions
+│       ├── 📜 clock_restorer.py         # [Flow B] Clock times of the original games for PGNs already annotated (--clocks-from)
+│       ├── 📜 config.py                 # Global Configuration & Thresholds
+│       ├── 📜 flusso_e.py               # [Flow E] DB Improver multiprocessing logic
+│       ├── 📜 elo_updater.py            # [Flow E] Elo of the players updated to the adjudicated results
+│       ├── 📜 flusso_f.py               # [Flow F] Experience Improver multiprocessing logic
+│       ├── 📜 flusso_g.py               # [NEW] [Flow G] Avatar Engine Generator logic
+│       ├── 📜 flusso_h.py               # [NEW] [Flow H] Repertoire Advisor (Polyglot book comparison)
+│       ├── 📜 flusso_h_html.py          # [NEW] [Flow H] The page for the player (HTML)
+│       ├── 📜 flusso_i.py               # [NEW] [Flow I] Good Games Collector (the input of Flow A)
+│       ├── 📜 flusso_j.py               # [NEW] [Flow J] Repertoire Builder (Polyglot .bin: a player, or all the players)
+│       ├── 📜 flusso_k.py               # [NEW] [Flow K] Quality Games Downloader (the most recent long games of an Elo band)
+│       ├── 📜 flusso_l.py               # [NEW] [Flow L] Offline Avatar Card (card + avatar + verified competitive profile: one standalone HTML; bundle in assets/flow12)
+│       ├── 📜 flusso_m.py               # [NEW] [Flow M] Player Database Update (blocks, versions, delta report)
+│       ├── 📜 flusso_n.py               # [NEW] [Flow N] Chess School Annotator (the view of the school before each move of the player)
+│       ├── 📜 game_identity.py          # GameID of a game, occurrences of a position (GameID:ply), duplicates
+│       ├── 📜 blunder_profile.py        # Blunder profile of the avatar: where, how often and how much the player errs, for Simulate human blunders
+│       ├── 📜 handicap.py               # Elo range of UCI_Elo and the terms Alexander computes at an Elo
+│       ├── 📜 engine_runs.py            # Alexander with the avatar on many positions: time per move of the analysis, batches, progress
+│       ├── 📜 kpi_report.py             # [Flow M] Delta report: KPIs of the new block against the earlier games
+│       ├── 📜 name_matching.py          # Names of the same player written with the initial ("Piscopo,P" = "Pierluigi Piscopo")
+│       ├── 📜 parallel_executor.py      # Multiprocessing logic for Flow A
+│       ├── 📜 player_db.py              # [Flow M] Database of a player: annotated games, blocks, versions
+│       ├── 📜 player_logo.py            # [Flows A/B/G] Logo of the player: local image, Wikipedia, FIDE profile
+│       ├── 📜 player_school.py          # [Flows A/B] Chess school of the player (.ont of Alexander 10): choice model on his games
+│       ├── 📜 profilo_agonistico.py     # [Flows A/B] Competitive profile: evidence package, validator
+│       ├── 📜 profilo_automatico.py     # [Flows A/B] Competitive profile written by the analyzer: the third tab of the card
+│       ├── 📜 scheda_psicologica.py     # [Flows A/B] Psychological card: data and prompt for an LLM
+│       ├── 📜 provenance.py             # [Flow A] Provenance of the annotations: engine, SHA-256, settings
+│       ├── 📜 strength_test.py          # Strength test of an avatar (match against the engine without avatar)
+│       ├── 📜 trace_collector.py        # [Flows A/B] Static analysis (eval of Alexander and ShashChess) of the positions to study
+│       ├── 📜 trace_sections.py         # The parts of eval: quiescence, Master's Verdict (card) and legacy trace (internal computations)
+│       ├── 📜 version.py                # Versions of the analyzer, of the card schema and of the player database
+│       │
+│       ├── 📂 analysis/                 # Statistical Logic (time_management.py: third tab of the card)
+│       ├── 📂 generators/               # Output Generators (.avt, .html)
+│       └── 📂 engine/                   # Standard Engine Management
+│
+├── 📂 assets/flow12/             # [Flow L] Board bundle: head.html, body.html, bundle.json (their SHA-256)
+├── 📂 tests/                     # Non-regression tests (no engine needed), synthetic games, golden master
+├── 📂 wasm/                      # [Flow L] Alexander 10 in WebAssembly: patch, build script, instructions (LEGGIMI.md)
+├── 📂 analysis_data/             # Input (PGN, traits.ptr, experience.exp); players/ (Flow M), secrets/ (not in git)
+├── 📂 chess_engines/             # Executables (alexander.exe, shashchess.exe, hashkeygenerator.exe)
+└── 📂 output/                    # Generated files
 ```
 
-When not using the Makefile to compile (for instance with Microsoft MSVC) you
-need to manually set/unset some switches in the compiler command line; see
-file *types.h* for a quick reference.
+## 🌐 Universal LiveBook Proxy (`livebook_proxy.py`)
 
-When reporting an issue or a bug, please tell us which version and
-compiler you used to create your executable. These informations can
-be found by typing the following commands in a console:
+The analyzer features a standalone local HTTP proxy that sits between your chess engines/GUI and cloud databases (Lichess Explorer, ChessDB, Syzygy Tablebases). It applies **Shashin's Bayesian filtering** (70% pure result + 30% popularity) and boosts moves endorsed by the local `traits.ptr` SQLite database.
 
+### Key Proxy Capabilities:
+* **Automatic FEN Normalization:** Resolves Alexander's C++ syntax quirks by decoding `_` underscores into valid `%20` HTTP URL spaces.
+* **Lichess Token of the Installation:** Lichess Explorer can answer HTTP 401 to anonymous requests. The proxy sends a personal OAuth token, read in this order from `--lichess-token`, from the environment variable `LICHESS_TOKEN` or from the file `analysis_data/secrets/lichess_token.txt` (`--lichess-token-file`; the folder is excluded from git). No token is written in the code and its value never goes to the logs; without a token the requests go out anonymous.
+* **Dual Engine Mode:**
+  * **`-e H` or `-e A` (Alexander Mode):** Routes requests to Lichess Explorer (Masters / Games / Tablebase), applies `Human` traits from `traits.ptr`, and outputs valid `nlohmann::json` structures.
+  * **`-e NN` or `-e S` (ShashChess Mode):** Routes requests to ChessDB over https (queryall / EGTB), applies `Neural Engine (NN)` traits, and outputs pipe-separated UCI strings (`move:...,winrate:...|...`).
+
+### Running the Proxy:
+
+**For Alexander (Human / Lichess Mode):**
+```bash
+python livebook_proxy.py --port 8080 --engine-type H
 ```
-    ./stockfish compiler
+*Configure in Alexander:*
+```text
+setoption name LiveBook Proxy Url value [http://127.0.0.1:8080](http://127.0.0.1:8080)
+setoption name LiveBook Lichess Masters value true
+```
+*The token of Lichess: `export LICHESS_TOKEN=<your token>` (Windows: `set LICHESS_TOKEN=<your token>`) before starting the proxy, or the token alone on the first line of `analysis_data/secrets/lichess_token.txt`.*
+
+**For ShashChess (Neural / ChessDB Mode):**
+```bash
+python livebook_proxy.py --port 8080 --engine-type NN
+```
+*Configure in ShashChess:*
+```text
+setoption name LiveBook Proxy Url value [http://127.0.0.1:8080](http://127.0.0.1:8080)
+setoption name LiveBook ChessDB value true
 ```
 
-## Understanding the code base and participating in the project
+## 🎮 How to Run
 
-Stockfish's improvement over the last couple of years has been a great
-community effort. There are a few ways to help contribute to its growth.
+### 1. Flow A: Statistical Analysis (Avatar + Report)
+*Best for creating an engine personality based on a player.*
+```bash
+python main.py analysis_data/mygames.pgn --mode analyze --player-name "Di Benedetto, Edoardo" --player-elo 1600 --concurrency 4 --engine-path "chess_engines/alexander.exe" --output-avatar "output/my_avatar.avt" --output-report "output/my_report.html"
+```
+*The Avatar comes from the annotations, with no new search: its weights are the percentages of the card. Then the blunder profile of the avatar is calibrated on the errors of the player, by phase and Shashin zone: his errors are read from the annotations, and Alexander with the avatar plays a sample of his positions (1000, or 25 per process with more than 40 processes: `--blunder-max-positions`, 0 = all) at the time per move of the analysis, written in the annotated games (for games annotated by an older version, `--time-per-move`: the launchers ask it). The avatar plays it five times (alone, then four rounds): about an hour at 2000 ms per move with 4 processes, a few minutes on a server with a hundred (which plays more positions); the log shows the progress about every two minutes, with the time left (`--no-blunder-profile` skips it). What was done is written in the card, under the table of the avatar (the details are in the log). The launchers `run.bat` / `run.sh` list the PGN databases found in `analysis_data` (and the good games of Flow I): choose one by number, or type the path of another PGN.*
+*For a player of the Expert school (2400 Elo and above, the level of an International Master) the positions to study get also the static analysis of ShashChess, next to Alexander's: add `--shashchess-path "chess_engines/shashchess.exe"` (the launchers ask for it when the Elo is 2400 or more and `chess_engines/shashchess(.exe)` is missing). The clock times of the games (`[%clk]`, `[%emt]`) are kept in the annotated PGN and give the third tab of the card. `--no-traces` makes the card without starting the engines; `--trace-max-positions N` (default 5000, most serious errors first) limits the static analyses. The logo of the player in the header: `--player-logo IMAGE`, otherwise the logo next to the avatar (`<avatar>_logo.*` or `<avatar>.*`, such as the `.bmp` of Flow G), otherwise the photo of his Wikipedia page, saved as `<avatar>_logo.*` for the next runs (`--no-logo-download` to stay offline).*
 
-### Donating hardware
+*Next to the card: `Games_<player>.pgn`, the games for the player, with the clocks and a short comment only on the moves whose position is in the card, no engine traces (`--no-commented-pgn` to skip it); `Competitive_Profile_Evidence_<player>.json`, the evidence package of the competitive profile, `Competitive_Profile_<player>.json`, the profile of the third tab, with its check `Competitive_Profile_<player>.verification.json`, and `Psychological_Card_Data_<player>.json` with `Psychological_Card_Prompt_<player>.txt`, the data and the prompt of the psychological card for an LLM (`--no-evidence` skips them all, and the third tab). The card carries its games (`--no-card-games` leaves them out); `--anonymize-opponents` writes `Opponent 1`, `Opponent 2`... instead of the names of the opponents, for public demos; `--card-snapshot FILE.json` writes the numbers of the card, for `verifica_scheda.py`. The annotated PGN is `<input>_annotated_<player>.pgn` next to the avatar (`--output-annotated` chooses it); `--annotate-only` writes only the annotated PGN, without card and avatar (Flow M uses it).*
 
-Improving Stockfish requires a massive amount of testing. You can donate
-your hardware resources by installing the [Fishtest Worker](https://github.com/glinscott/fishtest/wiki/Running-the-worker:-overview)
-and view the current tests on [Fishtest](https://tests.stockfishchess.org/tests).
+*Next to the avatar, the chess school of the player: `school_<name>.ont` for `avatar_<name>.avt` (`--output-school` chooses it), extracted from his annotated games with Alexander 10 (section *Flows A and B*, points 19 and 20) and listed in the card under the avatar. `--no-school` skips it; `--school-z` (default 4.0) is the robust z every principle must reach, `--school-max-decisions` (default 30000, 0 = all) the moves of the player used at most. When no school comes out (Alexander before 10, numpy missing, too few games, no principle above the threshold) the card says why and the engine uses the base ontology, its evaluation as it is; a school of a previous run next to the avatar is then removed.*
 
-### Improving the code
+### 2. Flow B: Rapid Regeneration (Cache/PGN)
+*Best for quickly recalculating stats or recreating avatars from an already annotated PGN without engine overhead.*
+```bash
+python main.py output/mygames_annotated.pgn --mode generate --player-name "Di Benedetto, Edoardo" --no-cache
+```
+*With a PGN annotated by an older version, add the after-move snapshot to get an unbiased Avatar without running Flow A again. The engine is used for its static evaluation only (no search), with the same `--player-elo` given to Flow A; the previous PGN is kept as `.bak`. In Flow B the launchers `run.bat` / `run.sh` list the annotated PGNs (newest first) to choose from, and ask for it.*
+```bash
+python main.py output/mygames_annotated.pgn --mode generate --player-name "Di Benedetto, Edoardo" --player-elo 1600 --traits-ptr "analysis_data/traits.ptr" --engine-path "chess_engines/alexander.exe" --concurrency 4 --add-after-snapshot --output-avatar "output/my_avatar.avt" --output-report "output/my_report.html"
+```
+*A PGN annotated by an older version has lost the clock times of the games: `--clocks-from` copies them from the original database (no engine, a few seconds; each annotated game is found there by its moves, and the previous PGN is kept as `.bak`). The launchers ask for the original PGN in Flow B (Enter = skip). With the engines, the positions to study get their static analysis, as in Flow A (ShashChess too for the Expert school).*
+```bash
+python main.py output/mygames_annotated.pgn --mode generate --player-name "Di Benedetto, Edoardo" --player-elo 2450 --traits-ptr "analysis_data/traits.ptr" --engine-path "chess_engines/alexander.exe" --shashchess-path "chess_engines/shashchess.exe" --clocks-from "analysis_data/mygames.pgn" --output-avatar "output/my_avatar.avt" --output-report "output/my_report.html"
+```
 
-If you want to help improve the code, there are several valuable resources:
+### 3. Flow C: Detailed Human Analysis (Narrative PGN)
+*Best for studying playing style, psychology, and errors.*
+```bash
+python main.py analysis_data/mygames.pgn --only_detailed_human_analysis --output-detailed-pgn "output/narrative_analysis.pgn" --player-elo 1800 --concurrency 4 --include-lichess --enable-time-analysis
+```
 
-* [In this wiki,](https://www.chessprogramming.org) many techniques used in
-Stockfish are explained with a lot of background information.
+### 4. Flow D: Corrective Strategic Coach (Shashin/Makogonov)
+*Best for deep strategic training and finding the 'truth' through errors (Via Negativa).* 
+```bash
+python main.py analysis_data/mygames.pgn --only-flow-d-strategy --engine-path "chess_engines/shashchess.exe" --traits-ptr "analysis_data/traits.ptr" --output-detailed-pgn "output/coach_analysis.pgn"
+```
 
-* [The section on Stockfish](https://www.chessprogramming.org/Stockfish)
-describes many features and techniques used by Stockfish. However, it is
-generic rather than being focused on Stockfish's precise implementation.
-Nevertheless, a helpful resource.
+### 5. Flow E: DB Improver Batch
+*Best for optimizing massive PGN databases for engine training by truncating and adjudicating games.*
+```bash
+python main.py analysis_data/all.pgn --flusso-e-batch --engine-path "chess_engines/alexander.exe" --output-pgn "output/improved_database.pgn" --max-ply 60 --concurrency 4 --threads 1 --hash 128
+# The Elo of one player only (the opponents keep the Elo of the PGN)
+python main.py analysis_data/Edoardo-Di-Benedetto.pgn --flusso-e-batch --engine-path "chess_engines/alexander.exe" --output-pgn "output/improved_database.pgn" --player-name "Di Benedetto, Edoardo"
+# The Elo of both players of every game, game after game
+python main.py analysis_data/all.pgn --flusso-e-batch --engine-path "chess_engines/alexander.exe" --output-pgn "output/improved_database.pgn" --player-name both
+```
+*After the adjudication the Elo of the players is updated to the new results, and the report of the update is written next to the output PGN, as `<output>_elo.txt`. `--player-name` chooses whose Elo: the name of a player (his Elo only), `both` (both players of every game) or nothing (automatic: the player of the database, or every player in a general database). `--no-elo-update` leaves the Elo as in the input; with `--level-elo N` (the same Elo in every game) the update does not apply. In a match between engines (for instance an avatar against Alexander, played in ShashGui) the Elo of the two engines is computed again from the adjudicated results, also where the adjudication confirms the result. The launchers `run.bat` / `run.sh` always update the Elo, and ask whose: a player's name, `both`, or Enter for the automatic choice.*
 
-* The latest source can always be found on [GitHub](https://github.com/official-stockfish/Stockfish).
-Discussions about Stockfish take place in the [FishCooking](https://groups.google.com/forum/#!forum/fishcooking)
-group and engine testing is done on [Fishtest](https://tests.stockfishchess.org/tests).
-If you want to help improve Stockfish, please read this [guideline](https://github.com/glinscott/fishtest/wiki/Creating-my-first-test)
-first, where the basics of Stockfish development are explained.
+### 6. Flow F: Experience Improver Batch
+*Best for reinforcing binary experience files (.exp) using positional trait bonuses.*
+```bash
+python main.py analysis_data/all.pgn --flusso-f-batch --input-exp "analysis_data/experience.exp" --hashkey-generator "chess_engines/hashkeygenerator.exe" --traits-ptr "analysis_data/traits.ptr" --source-filter "H" --output-exp "output/improved_experience.exp" --concurrency 4
+```
 
+### 7. Flow G: Avatar Engine Generator
+*NEW! Best for compiling a standalone, customized engine executable with embedded avatar weights and GUI logos.*
+```bash
+python main.py --flusso-g-generator --input-avt "output/avatar_Di_Benedetto__Edoardo.avt" --alexander-repo "../Alexander" --player-name "Di Benedetto, Edoardo" --player-elo 1600
+# Another school, or none (the base ontology): --input-school
+python main.py --flusso-g-generator --input-avt "output/avatar_Di_Benedetto__Edoardo.avt" --input-school none --alexander-repo "../Alexander" --player-name "Di Benedetto, Edoardo" --player-elo 1600
+```
+*Output: one executable, `<avatar>-universal.exe` (`<avatar>-universal` on Linux), in the `src` folder of the Alexander repository, with its `.bmp` logo. No GoldDigger variant, no 32-bit build. The chess school embedded is `school_<name>.ont` next to the avatar, when there is one (the launchers ask, with it as default; `none` = the base ontology).*
 
-## Terms of use
+### 8. Flow H: Repertoire Advisor
+*NEW! Best for showing a trainer what changed in a player's repertoire after the avatar's learning games.*
+```bash
+python main.py --flusso-h-advisor --book-orig "analysis_data/bookOrig.bin" --book-new "analysis_data/bookTotalRL.bin" --player-name "Di Benedetto, Edoardo" --opponent-name "Rossi, Mario" --output-advice-html "output/Repertoire_Advice.html" --output-advice-txt "output/Repertoire_Advice.txt" --output-advice-pgn "output/Repertoire_Advice.pgn"
+```
+*`--player-name` is needed: the advice is written for the player.*
 
-Alexander is free and distributed under the
-[**GNU General Public License version 3**][license-link] (GPL v3). Essentially,
-this means you are free to do almost exactly what you want with the program,
-including distributing it among your friends, making it available for download
-from your website, selling it (either by itself or as part of some bigger
-software package), or using it as the starting point for a software project of
-your own.
+### 9. Flow I: Good Games Collector
+*NEW! Best for preparing the games of a player before Flow A: only his good games, since he reached the level of his Elo band.*
+```bash
+# From a PGN database (a path, or a file name looked for in analysis_data)
+python main.py --flusso-i-collector --player-name "Di Benedetto, Edoardo" --player-elo 2450 --games-db "analysis_data/Edoardo-Di-Benedetto.pgn" --output-good-pgn "output/Good_Games.pgn" --output-good-report "output/Good_Games.txt"
+# Without --games-db: analysis_data/<Name>-<Surname>.pgn if it exists, otherwise the games are downloaded online
+python main.py --flusso-i-collector --player-name "Vaishali, Rameshbabu" --player-elo 2496
+# Download again, from Lichess and from The Week in Chess (all the weekly issues: long the first time)
+python main.py --flusso-i-collector --player-name "Ju, Wenjun" --player-elo 2553 --games-online --games-sources lichess,twic
+# Also from the player's account on Chess.com (only its rated games with a long time control)
+python main.py --flusso-i-collector --player-name "Di Benedetto, Edoardo" --player-elo 2450 --games-online --chesscom-user eragon02
+```
 
-The only real limitation is that whenever you distribute Brainlearn in some way,
-you MUST always include the license and the full source code (or a pointer to
-where the source code can be found) to generate the exact binary you are
-distributing. If you make any changes to the source code, these changes must
-also be made available under GPL v3.
+### 10. Flow J: Repertoire Builder
+*NEW! Best for building the opening book of a player (or of his avatar) from his games, or the book of all the players of one or more databases.*
+```bash
+# The repertoire of a player: his moves only
+python main.py --flusso-j-builder --player-name "Di Benedetto, Edoardo" --games-db "analysis_data/Edoardo-Di-Benedetto.pgn" --output-bin "output/Repertoire_Di_Benedetto__Edoardo.bin"
+# The book of all the players: every move of every game, databases merged (separated by ;)
+python main.py --flusso-j-builder --all-players --games-db "analysis_data/all.pgn;analysis_data/twic_2025.pgn" --book-min-games 2 --output-bin "output/Book_All_Players.bin"
+```
+*`--player-name all` is the same as `--all-players`. In the launchers `run.bat` / `run.sh` answer `all` to the player name: they ask for the databases, the minimum number of games of a move and the depth.*
 
-## Acknowledgements
+### 11. Flow K: Quality Games Downloader
+*NEW! Best for collecting the recent, serious games of a level: the games of a band to study, or the input of the book of all the players (Flow J).*
+```bash
+# The 500 most recent quality games of the Expert band (2400-3189), from all the sources
+python main.py --flusso-k-downloader --player-elo 2450 --games-count 500
+# Intermediate band (2000-2199), Lichess broadcasts only, nothing older than 2025
+python main.py --flusso-k-downloader --player-elo 2100 --games-count 200 --games-sources lichess --games-since 2025 --output-quality-pgn "output/Quality_Games_Intermediate.pgn"
+```
+*Output: `output/Quality_Games_<Band>.pgn`, in order of date, and the report `output/Quality_Games_<Band>.txt`. If the sources hold fewer games than requested, all those found are written (exit code 0; 1 = error or no game found). In the launchers `run.bat` / `run.sh` choose 11: they ask for the Elo, the number of games, the sources and the file to write.*
 
-Stockfish uses neural networks trained on [data provided by the Leela Chess Zero
-project][lc0-data-link], which is made available under the [Open Database License][odbl-link] (ODbL).
+### 12. Flow L: Offline Avatar Card
+*NEW! Best for giving the player his card with the avatar to play against, in a single file.*
+```bash
+python main.py --flusso-l-card --input-card "output/technical_report.html" --input-avt "output/avatar.avt" --output-card "output/Avatar_Card.html"
+```
+*Output: the standalone HTML and, next to it, `<name>.validation.json` (hashes and checks, for the operator: only the HTML goes to the player). Without `--output-card`: `<card>_Avatar_Integrato.html` next to the card. In the launchers `run.bat` / `run.sh` choose 12: the program asks for the card, the avatar and the file to write (if that file already exists, whether to overwrite it or another name; `--card-overwrite` on the command line) and, for a card made before version 2.2 (which does not carry its games), the annotated PGN it was made from (`--input-pgn`). `--card-avatar-time MS` gives the replies of the avatar another time per move. The chess school embedded is the one the card names, next to the avatar (`school_<name>.ont`; the launchers ask, with it as default): `--input-school` gives another one, `--input-school none` the base ontology. The competitive profile is already the third tab of a card of version 2.6.3 and stays as it is; for an older card, the profile next to it (`Competitive_Profile_<player>.json`, `.md` or `.txt`; `--input-profile` for another file) becomes the tab *Competitive Profile* if it passes the check against the evidence package of the card; `--no-card-profile` leaves it out. Needs `python-chess`.*
 
+### 13. Flow M: Player Database Update
+*NEW! Best for following a player over time: every block of new games updates card and avatar, and the delta report says what changed.*
+```bash
+# A block of new games (for instance the good games of Flow I): only the new ones are annotated
+python main.py --flusso-m-update --player-name "Di Benedetto, Edoardo" --player-elo 1600 --new-games "output/Good_Games_Di_Benedetto__Edoardo.pgn" --engine-path "chess_engines/alexander.exe" --traits-ptr "analysis_data/traits.ptr" --time-per-move 2000 --threads 2 --hash 128 --concurrency 4
+# What the database holds: blocks, snapshots, avatars and their status
+python main.py --db-status --player-name "Di Benedetto, Edoardo"
+# Back to the avatar promoted before the current one, or promote a version by hand
+python main.py --rollback-avatar --player-name "Di Benedetto, Edoardo"
+python main.py --promote-avatar v2 --player-name "Di Benedetto, Edoardo"
+```
+*Output, in `analysis_data/players/<player>/` (`--player-db` for another folder): the card of the block in `cards/vN/` (`Technical_Player_Card_<player>_TO_OPEN_WITH_A_BROWSER.html`) with its companions and the delta report `cards/vN/Delta_Report_vN.txt` (and `.json`), the avatar in `avatars/vN/`, and the promoted avatar, always in `avatar_promoted.avt`. Exit code 0 = done, 1 = error, 3 = not enough new games, 4 = the new games would be annotated with another engine or other settings (in both cases nothing changes). In the launchers `run.bat` / `run.sh` choose 13: they ask for the player, the database, the PGN of the new games and the analysis settings, which the first block fixes for all the others.*
 
-[authors-link]:       https://github.com/official-stockfish/Stockfish/blob/master/AUTHORS
-[build-link]:         https://github.com/official-stockfish/Stockfish/actions/workflows/stockfish.yml
-[commits-link]:       https://github.com/official-stockfish/Stockfish/commits/master
-[discord-link]:       https://discord.gg/GWDRS3kU6R
-[issue-link]:         https://github.com/official-stockfish/Stockfish/issues/new?assignees=&labels=&template=BUG-REPORT.yml
-[discussions-link]:   https://github.com/official-stockfish/Stockfish/discussions/new
-[fishtest-link]:      https://tests.stockfishchess.org/tests
-[guideline-link]:     https://github.com/official-stockfish/fishtest/wiki/Creating-my-first-test
-[license-link]:       https://github.com/official-stockfish/Stockfish/blob/master/Copying.txt
-[programming-link]:   https://www.chessprogramming.org/Main_Page
-[programmingsf-link]: https://www.chessprogramming.org/Stockfish
-[readme-link]:        https://github.com/official-stockfish/Stockfish/blob/master/README.md
-[release-link]:       https://github.com/official-stockfish/Stockfish/releases/latest
-[src-link]:           https://github.com/official-stockfish/Stockfish/tree/master/src
-[stockfish128-logo]:  https://stockfishchess.org/images/logo/icon_128x128.png
-[uci-link]:           https://backscattering.de/chess/uci/
-[website-link]:       https://stockfishchess.org
-[website-blog-link]:  https://stockfishchess.org/blog/
-[wiki-link]:          https://github.com/official-stockfish/Stockfish/wiki
-[wiki-compile-link]:  https://github.com/official-stockfish/Stockfish/wiki/Compiling-from-source
-[wiki-uci-link]:      https://github.com/official-stockfish/Stockfish/wiki/UCI-&-Commands
-[wiki-usage-link]:    https://github.com/official-stockfish/Stockfish/wiki/Download-and-usage
-[worker-link]:        https://github.com/official-stockfish/fishtest/wiki/Running-the-worker
-[lc0-data-link]:      https://storage.lczero.org/files/training_data
-[odbl-link]:          https://opendatacommons.org/licenses/odbl/odbl-10.txt
+### 14. Flow N: Chess School Annotator
+*NEW! Best for reading the games of a player with his chess school: before each of his moves, what his school sees in the position.*
+```bash
+# Before each move of the player, the view of his school (the .ont of Flows A/B); no search, so no time per move
+python main.py "output/mygames_annotated.pgn" --flusso-n-school --input-school "output/school_Rossi__Mario.ont" --player-name "Rossi, Mario" --engine-path "chess_engines/alexander.exe" --concurrency 4
+# Any database: the story of Flow C, the coach of Flow D; the Elo of the strength limit given by hand
+python main.py "output/story.pgn" --flusso-n-school --input-school "output/school_Rossi__Mario.ont" --player-name "Rossi, Mario" --player-elo 1600 --engine-path "chess_engines/alexander.exe" --output-school-pgn "output/story_school.pgn"
+```
+*Output: `output/<database>_school_<player>.pgn` (`--output-school-pgn`); at the end a summary says how many moves of the player got the view of his school. In the launchers `run.bat` / `run.sh` choose 14: the program asks for the database, the player, the school, the Elo and the output (`--interactive-school`).*
 
-[build-badge]:        https://img.shields.io/github/actions/workflow/status/official-stockfish/Stockfish/stockfish.yml?branch=master&style=for-the-badge&label=stockfish&logo=github
-[commits-badge]:      https://img.shields.io/github/commits-since/official-stockfish/Stockfish/latest?style=for-the-badge
-[discord-badge]:      https://img.shields.io/discord/435943710472011776?style=for-the-badge&label=discord&logo=Discord
-[fishtest-badge]:     https://img.shields.io/website?style=for-the-badge&down_color=red&down_message=Offline&label=Fishtest&up_color=success&up_message=Online&url=https%3A%2F%2Ftests.stockfishchess.org%2Ftests%2Ffinished
-[license-badge]:      https://img.shields.io/github/license/official-stockfish/Stockfish?style=for-the-badge&label=license&color=success
-[release-badge]:      https://img.shields.io/github/v/release/official-stockfish/Stockfish?style=for-the-badge&label=official%20release
-[website-badge]:      https://img.shields.io/website?style=for-the-badge&down_color=red&down_message=Offline&label=website&up_color=success&up_message=Online&url=https%3A%2F%2Fstockfishchess.org
+### 15. Checks: Card Contract, Competitive Profile, Avatar Strength
+*Best for checking a release: the numbers of the card, the competitive profile, the strength of the avatar.*
+```bash
+# Same annotated PGN, two versions of the analyzer: every number of the old card is in the new one, with the same value
+python verifica_scheda.py "output/my_report_old.html" "output/my_report.html"
+python verifica_scheda.py "output/card_numbers_old.json" "output/card_numbers.json" --mostra-aggiunte
+# The competitive profile next to the card (written by Flows A/B, or corrected by hand), checked against its evidence
+python verifica_profilo.py "output/Competitive_Profile_Evidence_Di_Benedetto__Edoardo.json"
+# ... or a profile saved elsewhere
+python verifica_profilo.py "output/Competitive_Profile_Evidence_Di_Benedetto__Edoardo.json" "output/profile.json"
+# Strength of the avatar: match against the engine without avatar at the same Elo, 100 below and 100 above
+python verifica_forza_avatar.py --engine "chess_engines/alexander.exe" --avatar "output/my_avatar.avt" --elo 1600 --games 40 --concurrency 4
+```
+*`verifica_scheda.py`: exit code 0 = contract kept, 1 = numbers changed or removed, 2 = error (`--tolleranza` admits a difference in the decimals). `verifica_profilo.py`: 0 = profile verified, 1 = claims to correct (listed), 2 = error. `verifica_forza_avatar.py`: 0 = passed, 2 = failed, 3 = inconclusive (more games are needed), 1 = error. The tests: `python -m unittest discover -s tests -v`, no engine needed (section *Tests*).*
+
+## 📐 Flows A and B: How the Card and the Avatar Are Computed
+
+### Key Concepts
+1. **Marks:** Every move of the player is compared with the best move of the engine. The mark is the number of Shashin zones lost: `?!` one, `?` two, `??` three or more. A move that coincides with the engine's first choice is never an error, and is not searched a second time.
+2. **Shashin Zones Table:** Each move is filed under the zone of the position the player had to play (the zone of its best move), not the zone produced by the move: the score of a zone tells how well that kind of position was handled.
+3. **Player's Point of View:** Material Situation (advantage / disadvantage: four points or more, still there after the player's own move, so that an exchange in progress is not counted) and Initiative are from the side of the analysed player, whatever his colour. Material, bishop pair, material imbalances, passed pawns and the pawn structure are computed from the position; the other tables from the static trace of the engine, which is not printed when the side to move is in check (those moves are left out of the trace-based tables; Alexander 9 prints its analysis in check too, marking the static values as indicative only, and the analyzer reads it as the old `Final evaluation: none (in check)`). The pawn structure (islands, doubled, isolated, backward and hanging pawns, weak squares, type of centre) follows the rules of the engine (`handicap/trace/pawns_element.cpp`), with the corrected test of the static centre: a blocked pair d4-d5 or e4-e5 that no pawn on the next files attacks, or can attack with one step. Read from the position, it depends neither on the Elo band (with the strength limited to the player's band, as in Flow A, Alexander leaves the pawns out of its evaluation and of its trace up to 1999 Elo) nor on the version of Alexander that annotated the PGN. The initiative comes from the trace: up to 2199 Elo Alexander does not evaluate it, and the card shows it as not available.
+4. **Positions to Study:** For each row, the most serious errors (worst mark first, then largest loss of win probability), up to `--max-examples`.
+5. **Multi-Factor Positions (second tab of the card):** A grandmaster's observation: the positions in which several elements of the card are in play at once are the most instructive, because the right move has to weigh all of them, and what counts is how they interact, not only what the positions sharing one element have in common. The second tab groups the moves of the player by the number of factors involved, most factors first, with the accuracy of each group (the few moves with the most factors make one top row, *N or more*). A factor is a row of the card the move was filed under that describes something to handle: pawn weaknesses, passed pawns, material advantage or disadvantage, material imbalances, bishop pair (when the opponent does not have it too), pieces to improve, and who is ahead in threats, mobility, space and initiative. Not counted: the context every position has (Shashin zone, game phase, centre type), the elements in balance or absent, the moves in check; positions with fewer than 2 factors are not listed. Inside each row, the errors, most serious first, up to `--max-examples`: FEN, move played, factors (coloured with their score in the card: a click opens their row), context, and the diagram (a click on the FEN) with the move played and, on request, the best move. *Critical Combinations*: the pairs of factors the player handles clearly worse together than each one without the other (accuracy at least 5 points below the weaker of the two alone, z >= 3, at least 20 moves in each group); a pair that only reflects a stronger one through a correlated factor is listed under it. The rows of the card in a critical combination carry a badge, and every example of the card links to the same position in the second tab.
+6. **Positional Traits:** The trait is recomputed for every move of the player: the occurrences are the moves played in that structure.
+7. **Avatar from the Card (default):** Each weight is the accuracy of the player (the same score as the rows of the card: 100 per move, 85 for `?!`, 60 for `?`, 20 for `??`) in the positions in which that element of the evaluation is in play: up to the middlegame for the `(mg)` weight, from the transition to the endgame on for the `(eg)` weight. An element the player handles worse than the others gets a lower weight, and the engine values it less; equal weights on every element only change the scale. The card shows these numbers in the section *Evaluation Elements (the Avatar)*. Alexander reads weights from 0 to 100; `Winnable` is left at 100 because in the engine it scales the whole evaluation.
+8. **Avatar from the Annotations:** The avatar is the player in a tournament game: Alexander limited to his Elo (`UCI_LimitStrength`, `UCI_Elo`: the thinking system of his band), with the weights of the avatar file (his style) and his errors (`Simulate human blunders`, with the blunder profile of the avatar). The weights come from the annotations of Flow A, made by Alexander with every weight at 100: for each element of the evaluation, in the middlegame and in the endgame, the accuracy of the player in the positions in which it is in play (100 per move, 85 for `?!`, 60 for `?`, 20 for `??`: the Shashin zones he loses against the move of Alexander), the same percentages as the rows of the card. An element handled worse than the others counts less for the engine. `Winnable` stays at 100 (in the engine it scales the whole evaluation); the terms that Alexander does not compute at the player's Elo have no effect, and the card says so (below 2000 pawn structure and passed pawns, below 2200 `Winnable`, below 2400 imbalances). The avatar file is used afterwards, always at the time per move of the analysis (blunder profile, fidelity of Flow M, strength test, offline card). **Blunder profile (unless `--no-blunder-profile`):** the weights say how the player weighs the elements of the evaluation; the blunder profile says where he errs and how much, so that `Simulate human blunders` makes the typical errors of the card. An error is a move that loses Shashin zones against the move of Alexander, as the marks ?!, ? and ?? of the card: the errors of the player are those marks, read from all his annotated moves from ply 8. They fall into nine cells: phase (Smirnov index of the card: opening, middlegame, endgame) by zone group of the position (win probability of the move of Alexander: Petrosian up to 24%, Tal above 75%, Capablanca between). Alexander with the avatar then plays a sample of these positions (1000, `--blunder-max-positions`, drawn at random from all the games, always the same for the same games) at the time per move of the analysis, and its moves are judged as the annotations judged his: the move of Alexander and the move of the player keep the verdict of the annotation, any other is searched alone (`searchmoves`) by Alexander at the Elo of the annotations (`uci_elo` of `AnnotatorProfile`; for games annotated by an older version, the Elo of the school of the player, as Flow A), for the same time. The avatar without errors already errs: where it already makes as many errors as the player the cell gets none. The engine says how it makes the errors, and the calibration follows. **Chosen at the root** (Alexander 10 with the patch of version 2.6): every cell gets the rates of the player of the three kinds, every 100 moves, less those of the avatar alone, and the zones that one of his `??` loses on average (`Errors(<phase>,<zone>)=<?!>,<?>,<??>,<zones>`). Before a search the engine draws whether the move may be an error (with the highest rate of the phase); that search scores every legal move up to the depth a player of that Elo calculates (2 plies at 1320 Elo, 6 from 2250, 8 from 2750), what he saw, and goes on with the 8 moves that looked best there, those he would consider; after it, with the rate of the zone of the best move, the move may be an error: one of those that loses as many zones as the kind drawn, more often one that looked better at his depth, a `??` only if it looked at most 30 points worse there. So the avatar errs as often and as much as the player, and errs where he can: where no move loses the zones drawn, or no blunder would have escaped him, the attempt gives a smaller error or none. The avatar then plays the rates for four rounds. Not every attempt becomes an error for the judge (no move loses as many zones, no blunder would have escaped the player, or the judge, searching deeper, sees the move lose more or fewer zones): the errors are counted by size from the top (at least one zone, two, three), and after every round each rate becomes what the player makes beyond the avatar alone divided by the share of attempts that became errors, measured phase by phase on all the rounds played (a phase with few attempts follows all the phases); the `??` come first, they are the errors that decide the games. The round closest to the player, phase by phase (in a single cell the errors of a round are too few), is kept. **Added to the evaluation** (Alexander 9.4 and 10 without the patch): the size of the error of every cell (`Blunders(<phase>,<zone>)`, centipawns 0-100, normal error of that standard deviation on every evaluation) moves towards the zones lost by the player, for 4 rounds. Its search absorbs most of it: with a few seconds per move the avatar errs less than the player even at the largest size, and the card says so. In both ways cells with few moves follow their phase. The profile goes into the avatar file and the card shows the errors of the player and of the avatar by phase (all the errors, the `??`, the zones lost). The versions of Alexander that do not read a kind of lines ignore them (an `Errors` avatar in an Alexander without the patch plays without errors: Flow G refuses those sources), and the calibration is skipped when the engine reads neither. In Flows 12 and L and in the strength test the avatar plays with these errors.
+9. **Annotated PGN:** Every move of the player carries a compact trace `[Stb:...:Ste]`: among its fields, `BM` (best move), `BMW` (its win probability), `AC` and `ACA` (term table before and after the move). Every move, of both players, ends its comment with the clock commands of the original game (`;[%clk h:mm:ss] [%emt h:mm:ss]`): before this version they were lost. PGNs annotated by older versions are still read; `--add-after-snapshot` (Flow B) adds `ACA` to them, `--clocks-from ORIGINAL.pgn` the clock times. Every game also carries `[GameID]`, the fingerprint of its content (starting position, moves, result, names of the players normalized): the same game has the same identity whatever file it comes from. Flow A writes the provenance of the annotations: `[AnnotatorEngine]`, `[AnnotatorEngineSHA256]` (fingerprint of the executable), `[AnnotatorProfile]` (the settings that change the annotations: time per move, threads, hash, Elo of the engine, Syzygy, variety), `[AnnotatorMachine]`, `[AnnotatorVersion]`, `[AnnotationDate]`; Flow M adds `[DBBlock]`, the block of the game. The readers of the older versions ignore these headers.
+10. **Static Analysis of the Positions to Study:** The positions to study of all the tabs (the position before the move of the player, without duplicates, most serious errors first, up to `--trace-max-positions`) get the output of the UCI command `eval` of the engines: static evaluation, depth 0, no search, one engine process per worker with Threads 1 and Hash 16. Alexander with the settings of Flow A (strength limited to the school of the player: `UCI_Elo` = top of the school), so its analysis has the terms the card is made of; ShashChess, for the Expert school only (2400 Elo and above, the level of an International Master), at full strength. The output is read up to the `readyok` of an `isready` sent after `eval`, whatever its last line; the lines `info` are dropped. In the card each position has one button per engine (`⚙ Alexander · static`, `⚙ ShashChess · static`): the analyses open side by side and can be copied, each with the warning that it is static (depth 0: tactical blows are not seen, and its plan can differ from the best move, which comes from a search). With Alexander 9 and ShashChess 42 the card keeps only the Master's Verdict; with an older engine, which has none, the whole trace. Large data are stored compressed in the card and unpacked by the browser at the first button pressed.
+11. **The Two Parts of the Output of `eval` (Alexander 9, ShashChess 42):** The output opens with the Master's Verdict (`OVERALL EVALUATION` ... `IN A NUTSHELL`), followed by `TECHNICAL PARAMETERS AND DETAILS`, the data behind it: essentially the trace of the previous versions (Alexander 8.2, ShashChess 41.2), with new blocks among its sections. The verdict is what the card shows to the player. The internal computations (the compact trace of the annotated PGN, and so the tables of the card and the avatar; the after-move snapshot; the blunder profile of the avatar; Flows C and D) read the legacy trace: the technical part without the blocks the new versions added (the advanced modules, the evaluation matrix and the counterfactual plans of Alexander, the strategic synthesis and the advanced modules of ShashChess), i.e. the text their parsers were written for; in check, the old `Final evaluation: none (in check)`. The fields of the compact trace read from Alexander 9 are the same as from Alexander 8.2 (only the values change, with the engine). The output of an older engine is used as it is. With Alexander 10 the output opens with the quiescence of the position, and only a quiescent position has the two parts (point 19).
+12. **Player's Logo:** The header of the card shows the logo of the player, embedded in the card (a single file): `--player-logo IMAGE` (PNG, JPG, GIF, WEBP, SVG or BMP); otherwise the logo next to the avatar, `<avatar>_logo.*` or `<avatar>.*` (`<avatar>` is `--output-avatar` without `.avt`; also in `output`, where Flow G writes its `.bmp`); otherwise his photo from the web, from the first source that has it: the photo of his Wikipedia page, only when the title of the page is his name and its description says he is a chess player; then the photo of his FIDE profile, taken from the FIDE list of Lichess and, failing that, from his page on ratings.fide.com. On FIDE the player is found by name, also with the forename given by its initial (`Piscopo,P`); among players with the same name the Elo chooses, and when it cannot there is no logo: give `--fide-id`. The photo is saved as `<avatar>_logo.*` (source and credit in `<avatar>_logo.txt`, shown as the tooltip of the logo) so that the next runs find it offline. A name written as one word, like an online account (`MagnusCarlsen`, as in the games downloaded from Chess.com), is looked for as name and surname (`Magnus Carlsen`). `--no-logo-download` skips the web. Images larger than 400 KB are reduced with Pillow, when installed. No logo found: the card has none.
+13. **Time Management (third tab of the card):** For every move of the player with the clock known: the time spent (`[%emt]` when present, otherwise the difference between two readings of his clock, increment and time added at the controls included); the clock situation, i.e. his clock when he started the move compared with what an even use of the control leaves at that move (the base of the period in proportion to the moves still to play before the control; in the rest of the game, up to move 60 and never fewer than 10 moves): plenty of time from 125%, normal from 60%, running short from 30%, zeitnot from 12%, severe zeitnot below; the pace, i.e. the time spent compared with the average time per move of the control N (bases up to move 60 plus 60 increments, divided by 60: 150 s for 40 moves in 90 minutes, then 30 minutes, + 30 s per move): instant < 0.1 N, quick < 0.5 N, normal < 2 N, long think < 5 N, very long think beyond; the clock context of every error (what the clock showed when it was made: an association, not the proof of a cause): in zeitnot, hasty (instant or quick with time on the clock), after a long think, normal pace. The tab shows the accuracy by clock situation and by pace with their errors to study, the errors by clock context, time and complexity (number of factors of the second tab), time by phase and by Shashin zone, the clock race against the opponents in the most common control, the longest thinks, every game (clock at moves 20, 30, 40, zeitnot, errors) and the findings in words (differences with z-test, at least 20 moves per group). The time control is read from the `TimeControl` tag (`40/5400+30:1800+30`, `5400+30`, `40/7200:3600`; bases written in minutes, as `90+30`, are recognized); without the tag it is estimated from the clocks (marked ≈).
+14. **The Games of the Card:** Under every position to study, in every tab, the game it comes from, in one line: `White (Elo) – Black (Elo) · event · date · round · result · move N, White to move`, with only the fields the PGN has (never a `?`). A position belongs to every game in which it was reached (an occurrence is `GameID:ply`): when the player made the same move in the same position in several games, the card says `↻ recurring error · N games` and lists them all. `--recurring-first` puts the recurring errors first among the positions to study of the first tab (off by default, because it changes the examples shown). The card carries its games (the block `card-games`: headers, moves and clocks; `--no-card-games` leaves them out), which the board of Flow L searches and replays.
+15. **The PGN for the Player:** `Games_<player>.pgn`, next to the card: his games with the clocks of the original games and, only on the moves whose position is in the card, a short comment (`In card:` the rows of the card, the mark, the best move, how many games share a recurring error), without the technical traces of the annotated PGN. `--anonymize-opponents` writes `Opponent 1`, `Opponent 2`... instead of the names of the opponents in the card, in its games and in this PGN; their Elo stays.
+16. **Version and Contract of the Card:** The header of the card has a line `Card:` with the version of the card (set by Flow M, or `--card-version`), the versions of its schema and of the analyzer, and the engine and the time per move of the annotations; the card carries the block `card-meta` (the same versions, the provenance of the annotations, the fingerprint of the annotated PGN; Flow L reads from it the time per move of the analysis). A card already delivered stays valid: made again from the same annotated PGN, every number of the old card is in the new one with the same value, and new numbers are additions; what would change the numbers or the examples shown is behind an option. `--card-snapshot` writes the numbers of a card, `verifica_scheda.py` compares two cards or snapshots, and the tests check the numbers of version 2.2 against those of version 2.1 (`tests/data/golden`).
+17. **Competitive Profile and Psychological Card:** The third tab of the card and the files next to it: section *Competitive Profile (Evidence Only)*.
+18. **Analysis Settings:** Time per move, threads, hash and processes are the ones given (run.bat / run.sh or the command line), on any machine: they are written into the annotated PGN (`[AnnotatorProfile]`) and into the line `Card:` of the card, and Flow M checks that they are those of the database. Before this version, on machines with more than 64 logical cores they were replaced by fixed values (2000 ms per move, 2 threads, 2048 MB hash, logical cores / 2 - 8 processes, at most 92), whatever had been chosen; now on these machines the log only says how many processes the machine could run.
+19. **Quiescence (Alexander 10, ShashChess 43.1):** The output of `eval` opens with the quiescence of the position (`>>> QUIESCENCE: QUIESCENT | NOT QUIESCENT | TERMINAL <<<`): a static analysis describes a position only when nothing is pending on the board, i.e. the side to move is not in check, has no tactic that mates or wins at least a pawn of material within two full plies plus captures and checks, and the opponent has no such threat. Only a quiescent position gets the Master's Verdict and the technical part; for the others the engine prints what is pending. So the static analysis appears nowhere for them: the annotated PGN writes `Q=N` and only the fields of the searches (`BM`, `BMW`, `SZ`, `E`, `WP`; `ACA` when the position after the move is quiescent), the tables of the card and the avatar leave them out as the moves in check (about 40-50% of the moves of a game are not quiescent), and in the card their analysis button shows what is pending instead of a verdict. A PGN annotated by an older engine keeps its static analysis of every move: the player database never mixes annotations of different engines.
+20. **Chess School of the Player (`school_<name>.ont`):** The format of the schools of Alexander 10 and ShashChess 43.1 (option `Chess School`): a layer that extends the base ontology of the engine with principles, each a condition on a fact of its vocabulary (per unit, more than the opponent, at least a threshold, a flag), optionally in a context (opening, middlegame with queens, endgame, queenless, rook or minor-piece endgame, open position, closed centre, opposite-coloured bishops, material ahead, even or behind), with its value in cp, added by the engine to its evaluation for both sides. Flows A/B extract it from the annotated games with a choice model, as the layers of the meta-Cuban school, using only the static analysis of Alexander as it is (`eval`): for each quiescent position with the player to move, `eval` gives the value of every legal move, played and resolved (static evaluation and capture-only quiescence search on the classical evaluation: its list *Legal moves sorted by static activity*); then every legal move is played and `eval` of the position reached gives every fact of the vocabulary, for the player and for his opponent, from the table CHESS SCHOOL of a probe school loaded for the purpose (one principle per fact, worth 0: the evaluation does not change). A position that is not quiescent has no static analysis, so the choice is among the moves that lead to a quiescent position (a decision counts when the move of the player is one of them: in a conditional logit the choice within such a subset estimates the same parameters). A conditional logit explains which move the player chose with the value of the move (with a second slope for the moves that lose more than a pawn) and the candidate principles (the term of the player minus the one of his opponent); forward selection by the robust score test, and every principle kept has a robust z of at least `--school-z` (4.0, clustered by game: about the Bonferroni bound for the thousands of candidates) and a value within 150 cp (beyond, an artifact of the resolution). Its value in cp is its coefficient divided by the coefficient of the value. 20% of the games, never seen by the model, check the result: the header of the file and the card say how often, among the moves that lead to a quiescent position, the engine alone and the engine with the school find the move of the player, and their log-likelihood; a school that does not explain those games better than the engine alone is not written. The avatar plays with it in the calibration of its blunder profile (the judge stays the engine with the base ontology), in the strength test, on the board of Flow L and in the engine of Flow G; the positions to study of the card are analysed with it, so their verdict is followed by the school's view. With the defaults, for a 2553 Elo player (30000 moves of the player, from 624 of 941 games: 16587 quiescent positions, 11416 decisions in which the move played leads to a quiescent position, with 18.9 such moves each; 114 games kept apart): 29 principles (a castled king and bishops on the long diagonals in the opening, no early queen sortie, space and rooks on open files in the middlegame, few undeveloped minor pieces...), and on the games kept apart the move of the player found 30.5% of the time against 27.1% for the engine alone (log-likelihood -2.375 -> -2.211). About 19 minutes with 2 processes (some 400000 static analyses); with many processes, a fraction of it.
+21. **The Card in Short (first tab):** The first tab opens with five moments of the game: openings, tactics (the tactical moments), positional choices (the quiet positions), converting the advantage (the conversion of the games with a won position and the two highest Shashin zones) and endgames (the transition to the endgame and the endgame proper). Each gives the accuracy, the moves and the serious errors every 100 moves of its rows, with the numbers of the evidence package (those of the competitive profile), and a verdict in plain words: a strong point when the accuracy is conclusively above the mean of the player, to improve when it is conclusively below or when the serious errors are more than chance would give at his average rate (one-sided Poisson test at 5%, with at least 100 moves, as for the accuracy), in line otherwise, only a hint with fewer than 100 moves, not measured when the annotations do not say it (tactical moments and quiet positions need Alexander 10). Of the five, the moment where the serious errors beyond his average rate are most says so: the measure of the priorities of the psychological card, which compares the single rows instead, so its first priority can be another one (the middlegame, say). Under each moment, its three most serious positions to study, taken from its rows (with the board of Flow L in the offline card). The full card, every factor measured, follows closed behind a button, and a link from another tab to one of its rows opens it. Without the evidence package (`--no-evidence`) the moments give the numbers of the card, without verdicts.
+
+## 📊 Statistical Significance (Avatar Generation)
+
+For Flows A and B (Avatar and Report generation), analyzing a small number of games (e.g., 5-10) can result in high statistical noise: every weight of the avatar is an accuracy measured on the moves in which an element of the evaluation is in play, and with few moves one mistake moves it by several points. 
+
+**For a highly accurate and statistically significant Avatar profile (.avt), we strongly recommend analyzing a minimum of 30 to 50 games** (approx. 1500-2500 player moves). Smaller samples may generate false positive traits that reflect temporary form or luck rather than the true, underlying playing style.
+
+Flow I applies this rule before the analysis: it selects the good games of the player and, with fewer than **40** of them, reports that the data are not sufficient.
+
+Flow M asks the same of every block of new games (`--min-new-games`, default 40). The competitive profile and the delta report call a difference conclusive only with at least 100 moves (or 20 games) and a 95% confidence interval that leaves out the mean of the player; the intervals take into account that the moves of the same game are not independent (design effect 1.5).
+
+## 🧠 Flow C: Detailed Human & Psychological Analysis
+
+Flow C is a major evolution of the system designed to provide **qualitative** feedback rather than just quantitative data.
+
+### Key Concepts
+1. **The 'Chess School' Filter:** Filters engine output based on ELO (Beginner focuses on material/King safety, Advanced adds complex imbalances).
+2. **Psychological Profiling:** Tags player decisions based on Shashin Zones (Tal Zone/Speculative vs. Petrosian Zone/Prophylactic).
+3. **Relative Zeitnot Detection:** Identifies blunders made under severe time pressure (< 10% remaining time). The `TimeControl` tag is read in seconds, as in the PGN standard (`5400+30`, `40/7200:3600`); without the tag the starting time comes from the first clock readings.
+4. **Surprise Factor:** Cross-references Lichess Masters to find valid 'out of book' surprise moves.
+
+## 🧘 Flow D: Corrective Strategic Coach
+
+Flow D implements a distinct philosophy based on **Alexander Shashin's** advanced theories and the **Via Negativa** approach.
+
+### Key Concepts
+1. **Makogonov's Principle (The Worst Piece):** Identifies the piece with the lowest static activity and suggests improvements.
+2. **Via Negativa Annotation:** Focuses on *errors* rather than praising good moves, showing the loss of win probability and injecting the Best Move variant into the PGN.
+3. **ChessDB Integration:** Retrieves LLM Narrative descriptions and Cloudbook stats filtered by Shashin Zones.
+4. **Neural Traits:** Uses `traits.ptr` in the neural network part.
+
+## 🗄️ Flow E: DB Improver Batch
+
+Flow E is a pure, high-performance background processor designed for data preparation.
+
+### Key Concepts
+1. **Intelligent Truncation:** Automatically cuts games either at a specific hard limit (`--max-ply`) or dynamically when entering the Endgame phase to prevent engine fatigue/errors.
+2. **Automated Adjudication:** The result of the PGN (1-0, 1/2-1/2, 0-1) is rewritten from the position at the cut. The rules come first: checkmate, stalemate, insufficient material, and a threefold repetition or the 50-move rule already reached there. Otherwise the engine evaluates the position and the Win Probability of White decides: 50% (the Capablanca zone of Shashin) is a draw, above 50% White wins, below 50% Black wins. The Win Probability is (W + D/2) / (W + D + L) from the WDL of the engine, as a whole percentage like the Shashin zones, rounded in the same way for both colours (50.5% and 49.5% are 50%); an engine without WDL gives it through its evaluation (WDL model of Stockfish). `--wp-threshold T` (default 0.51, the rule) asks more for a win: White wins from T, Black up to 1 - T, a draw in between.
+3. **Optimized Export:** Strips existing heavy comments from the database to save space, delivering a clean, engine-ready PGN file.
+4. **Elo Updated to the Adjudicated Results:** The Elo written in a PGN is the Elo of the player before the game: it comes from the real results of his earlier games. A changed result changes the points won or lost in that game, and with them the Elo of the player in all the games that follow. After the adjudication the games are taken in order of time (date, event, round, position in the file), player by player, from the oldest one, and each player carries a correction: in every game, new Elo = Elo of the PGN + correction; after the game the correction changes by K x [(adjudicated score - real score) - (new expected score - real expected score)]. The first game of a player keeps its Elo; if no result changes, no Elo changes (matches between engines aside: point 10).
+5. **A Correction, Not a Full Recalculation:** The Elo of the PGN stays as the base because it also holds the games that are not in the database and the real K of the player: computing the Elo again from the first game, with the games of the database only, would replace it with a rougher figure even where no result changed. A win turned into a draw costs K/2; a lower Elo then expects less, so the correction does not grow forever: it settles where the Elo matches the adjudicated results.
+6. **Whose Elo (`--player-name`):** With the name of a player, his Elo only, game after game: he is recognized by his name as in Flows A, I and J (case, order of name and surname, a name with an initial), the opponents keep the Elo of the PGN and the games without him stay out of the update. A name that is in no game of the PGN is an input error, reported before the engine starts; a name that fits more than one player of the database (namesakes with different FIDE ids, spellings not recognized as the same player) is followed for each of them, on its own, and the report lists them. With `both`, the Elo of both players of every game, game after game: every player carries his own correction from one game to the next, and the expected score of every game comes from the two updated Elo. In a player's database the opponents' Elo then follows their changed results too, but it rests on the few games of theirs that the database holds: an opponent met once keeps the Elo of the PGN, like the first game of every player. Without `--player-name` the choice is automatic: a player in at least 20% of the games is a player of the database: the database tells his career. Of his opponents it holds a few games scattered over the years, and their Elo depends on all the games they played elsewhere: in such a database only the Elo of the players of the database is updated, and the opponents keep the Elo of the PGN. In a general database (no player in 20% of the games) the Elo of every player is updated, as with `both`.
+7. **FIDE Rules, Where a PGN Is Enough to Apply Them:** Elo formula, a difference of more than 400 points counting as 400. K = 10 from the game in which the player has reached 2400 (or is GM / IM), otherwise 20 (15 in the games before July 2014, as in the rules of that time). The higher K of juniors and new players needs the age and the number of games, which a PGN does not have.
+8. **Rapid, Blitz and Online Games:** The Elo written in the databases is the FIDE standard Elo, also in rapid, blitz and online games: those games do not move it (for FIDE they belong to other lists), but they show it, and their Elo gets the same correction as the standard games. Standard games are the over-the-board games with a long time control, recognized as in Flow I (`TimeControl` tag, FIDE type of the tournament, name of the event; without any of them the game is a standard one). Correspondence games and games exported from an online platform (the Elo of the site, one for each time control) have an Elo of their own, moved by their own games with K = 20.
+9. **Which Games Enter the Update:** Rated games really played (at least one move each), standard chess from the starting position (between engines also from a position given by FEN), with a result and the Elo of both players. A missing Elo is never written. The same game coming from two sources (same players, same result, same first 25 moves, same year) counts once, and the copy shows the same Elo. Games without a date cannot be placed in time and keep their Elo; if no game of the database has a date, the order of the file is used. A player is recognized by his FIDE id (`WhiteFideId` / `BlackFideId`) when the PGN has it, otherwise by his name: case, accents, punctuation and the order of name and surname do not matter, and a name with an initial ("Koneru,H") is the full name ("Koneru, Humpy") when the database has only one full name that fits it.
+10. **Matches Between Engines:** In a match played in a GUI for engines (ShashGui, Cute Chess: the tags `GameStartTime`, `GameEndTime`, `GameDuration`), or between two players both marked as programs (`WhiteType` / `BlackType` "program") or both with the name of an engine, the Elo of the header is not the fruit of the earlier results: it is the label given to the engine in the GUI, the same in every game whatever the result. Points 4 and 5 do not hold there: after the game the correction changes by K x (adjudicated score - new expected score), so the new Elo is the Elo computed from the adjudicated results, game after game, from the label of the first game, also where the adjudication confirms the result (an avatar at 2469 that draws 40 games against an engine at 3190 is no longer 2469). Engine games count at every time control (a 25'+10" match is not a rapid game that only shows the standard Elo), K (point 7) looks at the computed Elo, a game from a position given by FEN is rated, and two games with the same moves are two games (a copy has also the same date, round and start time). The report adds the Elo of every engine after its last game. A database already improved by Flow E carries the Elo of that update, moved again only by the results changed now; an Elo that is the same in all the games of an engine (improved by an older version, or with `--no-elo-update`) is still the label, and it is computed again.
+11. **Elo Report:** `<output>_elo.txt` lists the results changed by the adjudication, the games that enter the update and those left out with the reason, the engine games, whose Elo is updated (with a player's name: his FIDE id and the spellings recognized as his), the rule, the players with a changed Elo (games, K, first and last Elo of the PGN, new Elo, lowest and highest correction; for the engines also the Elo after the last game), the Elo year by year of the players with the most games and the spellings counted as one player. The log shows the summary.
+12. **Elo Left As It Is:** `--no-elo-update` writes the adjudicated results with the Elo of the input. With `--level-elo N` every game gets the Elo N and the update does not apply.
+13. **Exit Code:** 0 = all the games processed, 1 = input error (also a `--player-name` that is in no game of the PGN, checked before the engine starts), 2 = some games not processed by the engine (kept untouched in `<output>_failed.pgn`; they are not in the improved database and do not enter the Elo update), or the Elo could not be updated because of an error (the database is written all the same, with the Elo of the input).
+
+## ⚡ Flow F: Experience Improver Batch
+
+Flow F analyzes positional structures to enhance Polyglot-format binary experience files (`.exp`).
+
+### Key Concepts
+1. **Zobrist External Mapping:** Uses the `hashkeygenerator` executable (`position fen <fen>`) to extract Zobrist uint64 hashes accurately. The key is the one of the experience of ShashChess 43 and Alexander 9.4: the Zobrist key of the position without the 50-move-rule adjustment (the FEN is sent with the halfmove clock at 0), so a position finds its entries whatever its clock. In files written by older engines the entries saved with a clock of 14 or more have another key: ShashChess 43 and Alexander 9.4 no longer find them either.
+2. **Shashin Trait Filtering:** Interrogates `traits.ptr` for high-frequency patterns (`occurrences >= 5`) and computes an additive bonus based on popularity and win probability.
+3. **Performance Boosting:** Automatically increments the `performance` byte (up to 100) inside `.exp` binary files without altering existing search depths or scores.
+
+## 🧬 Flow G: Avatar Engine Generator
+
+Flow G automatically patches, builds, and restores the C++ source code of the **Alexander** engine to hardcode a generated player profile (`.avt`) directly into the executable binary without permanently modifying the raw repository.
+
+### Key Concepts
+1. **In-Memory Weight Embedding:** Bypasses external `.avt` file dependency by injecting the avatar's neural/statistical weights directly into the engine's compilation stream via C++ string streams.
+2. **UCI & Default Parameter Patching:** Sets default engine parameters (such as `UCI_Elo` and `UCI_LimitStrength`) to match the target player's strength upon startup.
+3. **Automatic Reversion:** Leverages `try...finally` source control blocks to automatically restore modified C++ files (`misc.cpp`, `engine.cpp`, `main.cpp`, `evaluate_handicap.cpp`, `benchmark.cpp`, `ontology/ontology.cpp`) to their original pristine state after compilation finishes, and also at the start of the next run if a build was interrupted.
+4. **GUI Logo Generation:** Takes the photo of the player (the one already saved as `output/<avatar>_logo.*`, otherwise from Wikipedia, otherwise from his FIDE profile: the same search as the card of Flows A/B, `--fide-id` to choose among namesakes), resizes it to standard ChessBase/Fritz dimensions (100x50 BMP format), and deploys a matching `.bmp` icon alongside the compiled executable.
+5. **One Build Only:** Only the `x86-64-universal` architecture is compiled: one executable with the code of every x86-64 level, from plain x86-64 to AVX-512, which picks at start the best one the processor supports; with PGO (`profile-build`) when Intel SDE is found (`SDE_DIR`), otherwise `build`. No GoldDigger variant, no 32-bit build; the `makeAll` scripts are neither modified nor launched. The executable is named `<avatar>-universal` (`.exe` on Windows).
+6. **Strict Patching:** If one of the source replacements does not find its text (the engine sources have changed), the flow stops with an error instead of building an engine without the avatar.
+7. **Exit Code:** 0 = executable built, 1 = error (input not found, replacement not applied, compilation failed); the launchers show `[ERROR]` accordingly.
+8. **Source Check:** Before building, the flow verifies that the engine sources do not have the two defects that leave the avatar without effect (`handicap/evaluate_handicap.h`: weights not shared with the evaluation; `thread.h`: lazy evaluation always on). If they do, it stops: the executable would carry the avatar and ignore it.
+9. **Chess School Built In (Alexander 10):** With the chess school of the player (`--input-school`, otherwise `school_<name>.ont` next to the avatar), the loader of `ontology/ontology.cpp` reads it from memory, and the option `Chess School` has the name of the player as default: the engine thinks with his principles from the start (`base` gives the base ontology, the path of a `.ont` another school). `--input-school none`, or no school next to the avatar: the base ontology. Only a school that extends the base ontology alone can be embedded (those of Flows A/B do). With sources older than Alexander 10 a school given with `--input-school` is an error, one found next to the avatar is left out with a warning.
+
+## 📖 Flow H: Repertoire Advisor
+
+Flow H compares two Polyglot repertoires (`.bin`) of the same player - the original one, built from the known games, and the reinforced one, built from the known games plus the avatar's learning games - and turns the differences into advice for the player.
+
+### Key Concepts
+1. **No Engine, No hashkeygenerator:** `.bin` books are keyed by the standard Polyglot Zobrist hash, which is computed directly in Python. The engine key returned by `hashkeygenerator` is only needed for `.exp` files (Flow F).
+2. **Book Format:** A move with weight > 0 was played by the player, and the percentage the book gives to it is his win probability with it: the only one, read as it is. A move with weight 0 is an opponents' move, used only to follow the lines. The training games of the avatar, which plays with the strength and the style of the player, are games like the others: the reinforced book is built from the player's games plus the training games.
+3. **Shashin Zones:** The zone of every move is derived from its win probability with the same function used by the rest of the analyzer. Two moves in the same zone are equivalent; two moves in different zones differ, and the zones say by how much. The only thresholds are the borders of the zones.
+4. **Advice Vocabulary:** `SWITCH` (the best move has changed, always reported: in the same zone as the old one the two moves are equivalent, in a better zone the new one is stronger), `ALTERNATIVE` (new move in the same zone as the best: a second line, or a surprise weapon), `WEAKER` (new move in a lower zone), `UP` / `DOWN` (a move already in the repertoire has changed zone), `SHIFT` (the win probability has changed, the zone has not), `DROP` (move no longer in the book), `CONTINUE` (the original book had no move here, the reinforced one has), `STOP` (the opposite). Every change of win probability is listed, with the value and the zone before and after. Every position ends with a `NOW` line: the best move; its alternatives, by definition the moves in the same Shashin zone as the best; the alternatives of the original repertoire that the training has pushed into a lower zone; and the weaker moves, which are not alternatives.
+5. **Opening and Early Middlegame Only:** Only the positions that the analyzer's game-phase formula classifies as opening or transition to the middlegame are compared (`--book-scope` widens or narrows the range).
+6. **One Note per Novelty:** A new or dropped line is reported once, where the two books part, together with the book line that follows; an `UP` / `DOWN` / `SHIFT` that simply repeats down a line is reported at its first move.
+7. **Outputs:** An HTML page for the player, in English (`--output-advice-html`): the numbers of the comparison, the ruler of the thirteen zones, the main changes, a card with the board for every position where the best move or a zone changed, the table of the changes inside the same zone, and the lines that now go further. A plain-text report for the coach (summary, key changes, full list by colour and opening) and a PGN with one annotated tree per colour and opening. The player name is needed; the opponent name is optional, for a repertoire prepared against a specific opponent.
+
+## 🎯 Flow I: Good Games Collector
+
+Flow I prepares the input of Flow A. Given the name and the Elo of a player, it takes his games since he reached the level of his Elo band and keeps only the good ones, with stricter criteria than ChessBase's "good games" filter. No engine is needed.
+
+### Key Concepts
+1. **Inputs:** `--player-name` (as written in the PGN, e.g. `"Surname, Name"`), `--player-elo` and, optionally, `--games-db`: a path, or a file name looked for in `analysis_data`. Without it, the player's database `analysis_data/<Name>-<Surname>.pgn` is used if it exists (any order and separator of name and surname); otherwise the games are downloaded online and saved with that name.
+2. **Elo Bands and Nominal Elo:** The bands are those of the analyzer: Beginner 0-1999, Intermediate 2000-2199 (nominal Elo 2000), Advanced 2200-2399 (2200), Expert 2400 on (2400). The games are taken from the first one in which the Elo of the player (`WhiteElo` / `BlackElo`) reached the nominal Elo of the band of the Elo given; a single wrong header is not enough, the value must be confirmed by the games that follow. Beginner: all the games. `--games-since` gives the starting date by hand (needed when the PGN carries no Elo). The games exported from an online platform (Chess.com, Lichess) carry the rating of the site, not the FIDE Elo: it does not count for the period, unless the database has nothing else.
+3. **Long Time Control Only:** At least 60 minutes each over 60 moves (the FIDE threshold for standard play; `--min-game-minutes` changes it), read from the `TimeControl` tag. Without it: the event type and the event name (rapid, blitz, bullet, armageddon, tie-breaks, in several languages, and the known rapid and blitz series), the online sites, the clock times written in the game, and the **games per day**: three or more games of the player on the same day in the same event cannot be long games, and in a knock-out event the second game of a day is already a tie-break.
+4. **Real Games:** Standard chess from the starting position; no simultaneous, blindfold, exhibition, training, friendly or correspondence games; no computers; a decided result; no forfeit; moves readable to the end; no duplicates (the same game coming from two sources is kept once).
+5. **Not Too Short:** At least 20 moves; draws at least 30 moves (`--min-moves`, `--min-moves-draw`).
+6. **Opponents Worth the Game:** Known Elo (or a title) and not more than 400 points below the player. Outside the Beginner band the games against opponents without Elo are left out (`--allow-unrated-opponents` keeps them).
+7. **Threshold:** With fewer than 40 good games (`--min-good-games`) the flow reports `DATA NOT SUFFICIENT` and exits with code 3 (0 = sufficient, 1 = error). The PGN and the report are written anyway.
+8. **Outputs:** `Good_Games_<Player>.pgn`, in order of date, and `Good_Games_<Player>.txt`: period, criteria, the good games by year and by event, and every game left out with its reason. The launchers offer to copy the good games to `analysis_data/all.pgn`, the input of Flow A (use the same player name there).
+9. **When the PGN Has No Time Control:** Rapid events with a neutral name and one game a day cannot be told from long games. The report says how many good games have a stated time control, how many were judged from the clock times and how many were taken from the event, and lists the events: `--exclude-events "word, word"` leaves out the ones that do not belong.
+10. **Online Download:** The player is looked up in the FIDE list by name (among namesakes, the one with the Elo closest to the Elo given; `--fide-id` chooses directly). `--games-sources` chooses where his games are taken from: `lichess` (default), `twic`, `chesscom` or a list of them (`lichess,twic,chesscom`); `--chesscom-user` adds Chess.com by itself, and Chess.com alone needs no FIDE lookup. A source that does not answer does not stop the others. `--games-online` downloads again (the previous file is kept as `.bak`). One request at a time, with a pause, as the Lichess API asks.
+11. **Source 1, Lichess Broadcasts:** The tournaments broadcast on Lichess in which the player took part; rapid and blitz tournaments are skipped. Quick (a few minutes), with the time control and often the clock times of every game, but only the events broadcast on Lichess: the last few years of the top events.
+12. **Source 2, The Week in Chess:** TWIC publishes every Monday all the games of the week's international events, with Elo and FIDE ids. There is no way to ask it for one player, so the weekly issues are kept in `analysis_data/twic` (`twic<number>g.zip`) and searched: the first run downloads them all, one a second (about an hour and 1.5 GB), later runs only the new ones, and the folder serves for every player. `--twic-first-issue` sets the oldest issue (default 210, November 1998; 920 is June 2012); with `--games-since` only the issues from that date are read. An issue can also be put in the folder by hand. TWIC is free for personal use only.
+13. **Source 3, Chess.com:** The games of the player's accounts on Chess.com (`--chesscom-user`; several accounts separated by commas, and the address of the profile page works too), read month by month through the public API of Chess.com; with `--games-since` the older months are skipped. Most online games are bullet, blitz, rapid or daily: only the rated games of standard chess with a long time control (at least `--min-game-minutes` each over 60 moves) are saved, and the report says how many games were left out and why. In the database the player gets his name, while the opponents keep the names of their accounts. Their Elo is the rating of Chess.com, so it is compared only with the opponent's rating in the same game. If the profile gives another name, the log says so: check that the account is the player's. An account of bullet and blitz may have no long game at all: then nothing is saved, and the report says how many games were left out for each speed (bullet, blitz, rapid) and how many a threshold of 10 minutes would keep. Exit code 3, as for too few good games. `--min-game-minutes 10` (in the launchers, the minutes asked after the account) keeps the rapid games too, for all the games of that run.
+14. **Same Game from Two Sources:** Copies are recognized when the database is read (same colour, result and first 25 moves) and the most complete one is kept, so the games per day are not counted twice.
+
+## 📚 Flow J: Repertoire Builder
+
+Flow J builds a Polyglot book (`.bin`) from a PGN database: the repertoire of a player, from his games, or the book of all the players, from all the games of one or more databases. It is the batch version of the repertoire generation of ShashGui. No engine is needed.
+
+### Key Concepts
+1. **Inputs:** `--player-name` (as written in the PGN) and the database: `--games-db` (a path, or a file name looked for in `analysis_data`) or the PGN as first argument, as in the other flows. Without it, `analysis_data/<Name>-<Surname>.pgn`, the player's database of Flow I, is used. To build the repertoire from the good games only, give `output/Good_Games_<Player>.pgn`.
+2. **What the Book Contains:** For every position in which the player was to move, the moves he played, each with a weight from 0 to 100; the weights of a position add up to 100. The moves of the opponents are not written. All the moves of every game are taken (`--book-max-ply N` keeps the first N plies only; `--book-min-games N` keeps only the moves played at least N times, default 1 = all, as ShashGui).
+3. **The Weight:** For each move, from the side of who played it: score = 0.1 x Elo + 1.0 x frequency + 0.7 x wins + 0.1 x draws, where Elo = (average Elo of who played the move - average Elo of the opponents) / average Elo of the opponents, frequency = ln(1 + times played) / ln(1 + times the position occurred), wins and draws = share of games won and drawn with the move. The score x 100 is kept between 1 and 100; the weight is 100 x score x ln(1 + times played) divided by the sum of the same products over the moves of the position. It is a share that mixes frequency and results, not a win probability.
+4. **Castling the Polyglot Way:** Castling is written as "king takes rook" (e1h1, e1a1, e8h8, e8a8), the encoding of the Polyglot format. The engine compares the book move with its own legal moves, where castling is king-takes-rook: written as e1g1 it is not recognized, and the engine leaves the book at that move.
+5. **Elo Only When Known:** The Elo enters the weight only in the games where both Elo are known. An opponent without Elo is not taken as rated 0.
+6. **Same Weights as ShashGui:** With both Elo in every game, positions, weights and order of the moves are the same as in the repertoire written by ShashGui; the files differ in the encoding of castling. The player is recognized with the name matching of the analyzer (Flows A and I), which does not mix two players with the same surname.
+7. **Output:** `Repertoire_<Player>.bin`, read back and checked after writing; the log shows the first move as White and the replies as Black. In the engine it is the option `CTG/BIN Book 1 File`. Two repertoires of the same player (before and after the reinforcement learning) are compared by Flow H: write them with different names (`--output-bin`).
+8. **The Book of All the Players (`--all-players`, or `--player-name all`):** Every move of every game, whoever played it: in each position, the moves of the side to move, each weighted from the side of who played it (his Elo against the opponent's, his wins and draws), with the same formula. The databases are given with `--games-db` (needed here), several of them separated by `;`, and their games are merged: the same game found twice (same players, whatever the spelling of the name, same result, same moves) counts once, and Chess960 and variant games are left out (their castling is not written as in Polyglot). Output: `output/Book_All_Players.bin`. With a large database `--book-min-games 2` or `3` drops the moves played once only, which make most of the book; `--book-max-ply` limits the depth.
+9. **Elo of Every Move from Its Own Side:** The Elo of a move is always the Elo of who played it, also in the games with the player's name on both sides (before, the moves of Black took the Elo of White).
+
+## 📥 Flow K: Quality Games Downloader
+
+Flow K downloads from the web the most recent quality games of an Elo band. Given an Elo and a number of games N, it writes the N most recent games of that band with the quality criteria of Flow I (or all those found, if the sources hold fewer). No engine is needed.
+
+### Key Concepts
+1. **Inputs:** `--player-elo` (it chooses the band) and `--games-count` N. The bands are those of the analyzer, with Expert closed at 3189: Beginner 0-1999, Intermediate 2000-2199, Advanced 2200-2399, Expert 2400-3189.
+2. **Both Players in the Band:** The `WhiteElo` and the `BlackElo` of the game (the FIDE Elo at the time) must both be in the band. A game without the Elo of a player is left out.
+3. **Quality:** The good games of Flow I, referred to the game instead of a player: standard chess from the starting position; long time control only, at least 60 minutes each over 60 moves (the FIDE threshold for standard play). The `TimeControl` tag decides; without it, the clock times written in the game; without them, the FIDE type of the tournament and the games per day (three or more games of a player on the same day in the same event cannot be long games; in a knock-out event the second game of a day is already a tie-break). An event that is rapid, blitz or a tie-break by its name or type is left out anyway. Then: over-the-board games only; no simultaneous, blindfold, exhibition, training, friendly or correspondence games; no computers; a decided result, no forfeit, moves readable to the end; at least 20 moves, draws at least 30. `--min-moves`, `--min-moves-draw`, `--min-game-minutes` and `--exclude-events` work as in Flow I.
+4. **The Most Recent First:** Each source is read in blocks, from the newest back: a tournament (Lichess API), a month (Lichess database), a weekly issue (The Week in Chess). The date of the newest game a block can hold is known before reading it (end of the tournament, last day of the month, date of the issue): the flow always reads the block that can have the most recent games, and stops when the N most recent games found are all newer than anything the blocks left could hold. Only what is needed is downloaded. `--games-since` sets a lower limit to the dates.
+5. **Source 1, the Lichess Broadcast Database:** database.lichess.org publishes every month all the games of the official Lichess broadcasts (from January 2020: one `.pgn.zst` file of 10-50 MB a month). The files are kept in `analysis_data/lichess_db` (`--lichess-db-dir`) and read without unpacking them on disk; this needs the `zstandard` package (`pip install zstandard`) or Python 3.14. Without it the Lichess API covers the past months too, one month at a time and more slowly.
+6. **Source 2, the Lichess API:** For the days the monthly database does not have yet (the current month): the official broadcasts in progress and finished lately, the calendar of the month and the other sections of each tournament (Open A, Open B, Women...). Rapid, blitz, variant and online tournaments are not downloaded. One request at a time, with a pause, as the Lichess API asks; the games come with the clock times and without the computer analysis.
+7. **Source 3, The Week in Chess:** The weekly issues, the same folder as Flow I (`analysis_data/twic`, `--twic-dir`, `--twic-first-issue`): only the issues needed are downloaded, and they stay there.
+8. **No Online Platforms:** The games played on Lichess or Chess.com are not used: they carry the Elo of the site, not the FIDE Elo, and their long games are very few. For the same reason the online events found in the broadcasts or in TWIC are left out.
+9. **Same Game from More Sources:** The same game (same result, same moves, same players even when written differently, as "Carlsen,M" and "Carlsen, Magnus", or with the same FIDE id) is kept once, in its most complete copy (Elo and FIDE ids, time control, full date, clock times).
+10. **Outputs:** `Quality_Games_<Band>.pgn`, in order of date. The computer analysis that Lichess adds to its games (evaluations, "Mistake. ... was best." and their ?! ? ?? signs) is removed, the clock times are kept, and the date of the games of the Lichess database (`UTCDate` only) is also written in `Date`. The report `Quality_Games_<Band>.txt`: the sources read, the criteria, the period, the games by source, by month and by event, how the long time control was established, the games left out with their reason. Exit code 0 = games written (also fewer than requested: the report says so), 1 = error or no game found. With Ctrl+C the games found until then are written (exit code 130).
+11. **A Book of the Band:** The PGN can be given to Flow J with `--all-players`, to build the opening book of the band.
+
+## 🃏 Flow L: Offline Avatar Card
+
+Flow L packages the technical card of Flows A/B and the avatar into one HTML file in which the player plays against his avatar, offline. It runs after Flows A/B and reads their results: no PGN analysis, no native engine.
+
+### Key Concepts
+1. **Inputs:** `--input-card`, the original card of Flows A/B (with its `fr-data` block and the FEN of its positions), and `--input-avt`, the avatar with its 26 weights (13 terms, mg and eg, integers 0-100, UTF-8 without BOM) and, when Flows A/B calibrated it, its blunder profile (`Blunders(...)` lines). The inputs are never modified; the output cannot be one of them, and an existing output is replaced only with `--card-overwrite`. A card of version 2.2 carries its games; for an older card `--input-pgn` gives the annotated PGN it was made from (the launchers ask for it), for the game search of the board.
+2. **What Is Added:** Next to every position of the card, the link *Play against the avatar*: it opens the board on that position. On that position the first of the three candidates is always the best move of the card (the one of the block the link was clicked in), with no label: it is searched alone, then the avatar (which plays at the level and in the style of the player) chooses the other two among the remaining moves. After the first move the three candidates are all of the avatar. The player moves by dragging or with two clicks; Alexander answers with the avatar and shows its three candidate moves with their WDL, the Win Probability bar (win + half of the draw), the Shashin zone of the position (every win probability of the window is the one of the side to move, as in Arena and in the UCI console; after the engine's first choice is played the figure is kept while the position stays in the same Shashin zone; when the window opens it measures the speed of the device for about half a second and sets the search depth of the session on it, from 14 to 25, the deepest one a three-line search reaches in about six seconds: the candidates go to that depth, while the replies of the avatar are searched as the player in a tournament game: at the time per move of the analysis of his games, written in the card (1000 ms for a card that does not say it; `--card-avatar-time MS` to change it), with his errors (`Simulate human blunders`: those of the player, or of his Elo when the avatar has no blunder profile); the avatar never answers in less than a second and a half), the moves of the session (back and forward), board flip, restart and infinite analysis. In infinite analysis the window also shows the static analysis of the position on the board, redone after every move played and when going back or forward: the qualitative part of the engine's `eval` output (the Master's Verdict, from OVERALL EVALUATION to IN A NUTSHELL, as in the card), without the technical parameters that follow it. It has no search: it does not see tactical blows.
+3. **One File, Offline:** Alexander 10 compiled to WebAssembly, the avatar, its chess school, the rules of the game and the interface are embedded in the HTML: the player needs only a browser with WebAssembly and Web Workers, no Python, no server, no connection. The engine runs in a Web Worker on his device.
+4. **The Card Is Preserved:** The original card is in the output byte for byte: Flow L only inserts marked blocks, and checks that removing them gives the original card again and that the embedded avatar is the given one. A card made by Flow L can be given to Flow L again (it is rebuilt, not doubled).
+5. **Name and Elo:** The name shown is the `Player` field of the card (`--card-player-name` to change the label). The avatar plays at the Elo of the player: Flows A/B write it in the header of the card (`Elo:`, the one given with `--player-elo` or detected from the games) and Flow L sets the embedded engine to it, with `UCI_LimitStrength` on (brought into 1320-3190, the range of `UCI_Elo`). `--card-engine-elo` sets another Elo. A card made before the `Elo:` line existed takes the Elo of the player in the most recent game of its annotated PGN (`--input-pgn`), otherwise it needs `--card-engine-elo`: the launchers ask for the Elo, and Enter takes it from the annotated PGN, asked right after. The launchers check the card as soon as it is given: a card that Flow L cannot use is explained at once.
+6. **Licences:** The link *Licences*, at the bottom of the board window, shows the credits of the portraits of the Shashin zones and downloads the sources of the embedded engine (GPL v3), which travel inside the HTML.
+7. **Engine Version:** The embedded engine is the one of the bundle (`engine` in `bundle.json`, today Alexander 10 with the errors chosen at the root and the Master's Verdict with a short reading first, bundle 1.5.1: when the avatar has the errors of its player, its replies are searched with `Simulate human blunders` on, so they are his errors, as often as he makes them; with the chess school of the player its evaluation has his principles; the verdict of a position is the one of the native engine with the patch of the verdict), whatever Alexander analyzed the card. When the two differ Flow L says so when it runs, in `<name>.validation.json` (`engine_version_mismatch`) and under *Licences* in the board window. It does not warn for the versions listed in `same_search_as` in `bundle.json`, which on the board search and evaluate as the embedded engine: today Alexander 9.4, because Alexander 10 with the base ontology is the evaluation and the search of 9.4 (same bench, 3846081 nodes, same moves and evaluations); for their cards it only notes it (`engine_same_search`). To align the board with another version the engine has to be rebuilt from its sources and put into the bundle: `wasm/LEGGIMI.md` (patch for Alexander 10, build script) and `aggiorna_motore_flow12.py`.
+8. **Bundle:** `assets/flow12` (`head.html`, `body.html`, `bundle.json` with their SHA-256: the three files go together). A checkout with CRLF line endings (git `core.autocrlf` on Windows) is accepted: the bundle is compared by its content, and `.gitattributes` keeps it as it is in the repository. Flow L always runs from the Python sources: a frozen executable built earlier does not contain the bundle. Details in `LEGGIMI_FLUSSO_12.md`.
+9. **The Games of the Card:** The button `🔎 Games (N)` opens the games the card carries. Search by player or opponent (names in any order), event, site or time control, period, colour of the player, result, ECO or opening, exact position (a FEN: every game that reached it), errors in the card, only the games with positions in the card or with a recurring error. The viewer replays a game with its clocks and, on the positions of the card, their comments; it moves to the previous or next occurrence of the position and, from any move, offers *Analyse with the avatar*, *Play from here against the avatar*, *Games with this position* and *Export PGN*. A click on the game under a position of the card opens it at that move.
+10. **Chess School:** The school the card names (`school_<name>.ont`, next to the avatar), or the one given with `--input-school` (`none` = the base ontology), travels in the HTML (block `embedded-school`): the engine of the board loads it after the avatar (`Chess School`), the window says that the avatar thinks with the chess school of the player, and in the analysis of a position the verdict is followed by the school's view; a position that is not quiescent shows what is pending instead of a static analysis. `<name>.validation.json` writes the school, its principles, its SHA-256 and where it came from.
+11. **Competitive Profile:** From version 2.6.3 the card of Flows A/B has the profile as its third tab, and Flow L keeps it as it is. For a card made before, the profile saved next to the card (`Competitive_Profile_<player>.json`, or `.md`, `.txt`; `--input-profile` for another file) becomes the tab *🏆 Competitive Profile* of the offline card, after the tabs of the card, only if it passes the check of `verifica_profilo.py` against the evidence package next to the card (`Competitive_Profile_Evidence_<player>.json`) and that package is the one written with this card: same player and analyzer, written within ten minutes after the card (Flows A/B write the two in the same run). The tab shows the claims by section without their citations, each hypothesis with the way to check it, and a line that says against what the profile was checked (the analyzer and the date of the package); its own words (title, subtitle, that line, *How to check*) are in the language of the profile: English for a profile in English, as the prompt asks, Italian for one written before (the field `language` of the JSON, otherwise the types of its claims). Every word is escaped, and the original card is still in the output byte for byte. Otherwise the card goes out without it and Flow L says why: no profile, no package, the package of another card (generate the card again with Flows A/B and write the profile again), errors to correct. `--no-card-profile` leaves it out; the file `.validation.json` records what was done (`competitive_profile`).
+
+## 🗃️ Flow M: Player Database Update
+
+Flow M keeps the annotated games of a player, from which card and avatar are made, and updates them at every block of new games. The annotated games are the primary datum: a game annotated once is never analysed again, nothing is rewritten, and every version of card and avatar stays available.
+
+### Key Concepts
+1. **Inputs:** `--player-name`, `--player-elo` and `--new-games`, a PGN with the new games (for instance the good games of Flow I), with the engine and the analysis settings of Flow A (`--engine-path`, `--traits-ptr`, `--time-per-move`, `--threads`, `--hash`, `--concurrency`, `--syzygy-path`).
+2. **Folder:** `analysis_data/players/<player>/` (`--player-db` for another one; excluded from git): `manifest.json` (the identity of every game, the blocks, snapshots and avatars, the analysis settings of the database), `annotated.pgn` (the cumulative annotated PGN, append only, every game once), `originals/block_vN.pgn` (the new games of every block as they arrived, clocks included), `blocks/block_vN_annotated.pgn` (the annotated games of the block), `cards/vN/` (card, its companions, numbers of the card, delta report), `avatars/vN/` (avatar, status, tests and its blunder profile), `avatar_promoted.avt` and `CHANGELOG.md` (one line per operation).
+3. **Blocks:** A block needs at least 40 new games (`--min-new-games`), the minimum to find a gap. With fewer the flow says `DATA NOT SUFFICIENT` and exits with code 3, leaving the database as it was; `--force-block` accepts a smaller block (its KPIs will mostly say that the data are not enough).
+4. **Duplicates and Other Games:** A game already in the database, or twice in the file, is left out: same `GameID`, or the same game from two sources (the rule of Flow I: colour of the player, result and first 25 moves, whatever the names, the event or the date). The games of other players, with the player on both sides, without moves or unreadable are left out too; the first line of the run counts them.
+5. **Comparable Annotations:** The first block fixes engine and settings. The new games are annotated by Flow A with `--annotate-only`, and the fingerprint of the executable and the analysis profile must be those of the database, checked before the analysis and game by game after it: otherwise the flow exits with code 4 and changes nothing. Annotations made with different engines or settings are never mixed: to change engine, open a new database (`--player-db`) and give it the games of `originals/`. A different machine is only a warning: at fixed time a different processor reaches different depths.
+6. **Versions:** Every block gives version vN of card and avatar on the whole database (Flow B; `cards/vN`, `avatars/vN`, never rewritten) and a snapshot named by its number of games (`S45`, `S85`...). The card of the block carries its version in the header.
+7. **Delta Report (`cards/vN/Delta_Report_vN.txt` and `.json`):** Card and avatar are computed on the whole database, which makes their rows more reliable, but progress is read on the new block, compared with the earlier games as an independent sample: in a cumulative card 40 new games among 240 weigh one sixth. The KPIs have the definitions and the confidence intervals of the competitive profile; a difference is progress or regress only with |z| >= 2 and at least 100 moves (or 20 games) in the block, otherwise *no conclusion* or *not enough data*. A gap is a row of the card at least 2 points below the mean of the player, with z <= -2 and at least 100 moves: the report lists the new, closed and persistent gaps. Next to the KPIs, the comparability of the two samples (time controls, strength of the opponents, share of games with White, clocks), which can create an apparent progress; then the fidelity of the avatars, the distance between the weights of the new avatar and those of the promoted one, and the strength test when it was run.
+8. **Candidate Avatar:** The avatar of a block is a candidate. At the next block it is compared with the promoted avatar on the moves of the new games, which neither has seen: both replay the player's positions (after the opening, not in check, more than one legal move, no `?` / `??`; at most `--fidelity-max-positions`, default 600) at the player's Elo, without simulated errors, at the time per move of the analysis. The candidate is promoted when it plays the player's move at least as often as the promoted one; otherwise it is rejected and the promoted avatar stays. The first avatar of a database is promoted at once, and the promoted avatar is always copied to `avatar_promoted.avt`, with its chess school in `school_promoted.ont` (removed when the promoted avatar has none). Each avatar replays the positions with its own school. `--promote never` leaves the choice to `--promote-avatar vN`; `--rollback-avatar` goes back to the avatar promoted before; `--strength-games N` adds the strength test of the new avatar (section *Avatar at the Player's Strength*).
+9. **Exit Code:** 0 = done, 1 = error, 3 = not enough new games, 4 = annotations not comparable with the database. `--db-status` prints what the database holds and changes nothing.
+
+## 🏫 Flow N: Chess School Annotator
+
+Flow N writes the chess school of a player into a PGN database: before each of his moves, what his school sees in the position. The school is the `.ont` file that Flows A/B extract from his games (point 20 of *Flows A and B*); the database can be any PGN, annotated or not, also by Flows A, C and D.
+
+### Key Concepts
+1. **Inputs:** the database (the first argument), the school (`--input-school`), the player as written in the database (`--player-name`: the same name written otherwise, `Rossi, Mario`, `Rossi,M`, `Mario Rossi`, is recognized as by Flow A), Alexander 10 (`--engine-path`: the option `Chess School` is needed). Optional: `--player-elo`, `--concurrency` (engine processes), `--output-school-pgn`.
+2. **The View:** for each move of the player in the main line, Alexander evaluates the position before it with `eval` (static analysis, depth 0: no search, so no time per move), with his school loaded and the strength limited as for the traces of the card (`UCI_LimitStrength`, `UCI_Elo` at the top of his Elo school; the Elo is `--player-elo`, or the median of his Elo in the database). Before the move goes the part of the output that the school writes, from `>>> THE SCHOOL'S VIEW` to `IN THE SCHOOL'S WORDS`: how the school reads the position, the principles that apply, the exceptions and requirements, the connections between the concepts. What does not change from one position to the other (who formalised the school, its description, its emphasis) is written once, before the first move of the game.
+3. **Tactical Moments:** in a position that is not quiescent (a check, a tactic or a threat pending) Alexander 10 gives no static analysis, so no view: the move keeps what it had.
+4. **What Stays as It Is:** the comments, marks, variations and clocks of the database, and the games of other players, byte for byte (same encoding, same line ends). Without the player in the database, or without a school (file not found, base ontology, no principle), the whole database is written as it is. A game read with errors is left as it is. Run again on its own output, the flow replaces the views, it does not add them twice. The database given is never overwritten.
+5. **The Summary:** at the end the flow says how many games and moves of the player there are, how many moves got the view of his school, and why the others did not (tactical moments; positions the engine could not evaluate).
+6. **Exit Code:** 0 = done (also when the database is written as it is: the message says why), 1 = the database or the engine is missing, the engine has no chess school or did not read it (nothing is written).
+
+## 🧭 Competitive Profile (Evidence Only)
+
+The competitive profile (*Profilo agonistico*) describes the decisions, the use of time and the results of the player, measured on his games. It is not a psychological profile: the system measures moves and clocks, not psychology. From version 2.6.3 the analyzer writes it, with fixed rules, and it is the third tab of the card; nothing fills the gaps, because the profile is made in steps that can be checked. What is left to an LLM is the psychological card (point 9).
+
+### Key Concepts
+1. **Evidence Package (`Competitive_Profile_Evidence_<player>.json`, next to the card of Flows A/B):** Every fact computed by the code, with its identifier (E1, E2...), definition, value, number of moves or games, 95% confidence interval, difference from the mean of the player and whether it is conclusive; then the data that are not available (U1, U2...: no clocks, too few won positions...). Only these facts reach the LLM: never the comments of the PGN or other material, which could carry hidden instructions. `--no-evidence` skips it.
+2. **The Profile, Written by the Analyzer (`profilo_automatico.py`):** Flows A and B write it from the package, in English like the card (sections *Measured facts*, *Hypotheses to check*, *Data not available*; the words of the card for the marks). Facts: the overall accuracy and the errors every 100 moves, the results, the phases conclusively below and above the mean of the player (with the transition to the endgame explained in plain words), the ranges of five moves and the peak of the serious errors with its phase, kind of position and macro-area, tactical moments and quiet positions, the Shashin zones where the serious errors pile up and the conclusive ones, the conversion of won positions and the resistance in lost ones, the conclusive rows of the pawn structure and of the other sections, the rounds with the Elo of the opponents, the reaction to an error, the colour and, with clocks, the clock. Hypotheses, only where the numbers point to them, each with the way to check it: the time control (a peak between moves 21 and 45), the choice of plan in quiet positions, the fatigue of the last rounds (opponents of the same strength, more serious errors), the errors in clusters, the conversion of an advantage, the well-placed pieces, the technique of the transition to the endgame. A figure that is not conclusive is said to be so; a psychological or physical cause is never a fact. Every claim cites its entries and takes its numbers from them, so it passes the validator (point 3) by construction: the flows run it all the same, and the card gets no third tab if it fails.
+3. **Validator (`verifica_profilo.py EVIDENCE.json [PROFILE]`):** The profile, as the JSON of the schema or as text with the citations `[E..]`, is rejected when a claim cites no evidence or an unknown one, gives a number that is not in the evidence it cites, uses a forbidden word (psychological, mental, character, personality, diagnosis), gives a psychological or physical cause that is not allowed, offers a hypothesis without the way to check it, or reads an accuracy of the card as a win percentage. A fact resting only on evidence that is not conclusive gets a warning. Exit code 0 = verified, 1 = claims to correct, 2 = error.
+4. **Statistics:** The score of a move is the one of the card (100, `?!` 85, `?` 60, `??` 20): an accuracy, not a win percentage. The confidence intervals use the standard error of the move scores with a design effect of 1.5, because the moves of the same game are not independent. An evidence is conclusive when it has at least 100 moves (or 20 games) and its interval leaves out the mean of the player.
+5. **What the Package Measures:** besides the rows of the card (each with its errors and their rate every 100 moves) and the results: the definitions (D1, D2...: accuracy, rate of errors, phases, tactical moments and quiet positions, the 13 Shashin zones in five macro-areas from lost to won, small samples, conclusive), which the profile cites when it uses their words; the accuracy and the errors every 100 moves by ranges of five moves (1-10, 11-15 ... 41-50, 51+), with their denominators, and the peak of the serious errors crossed with the phase, the kind of position and the macro-area, against the other moves (does the peak come from the phase or from the move number?); the rounds of the tournaments (1-3, 4-6, 7+) with the length of the games and the Elo of the opponents; the colour; the reaction to an error (another error within three own moves after `??`, `?`, `?!` and after any move, which is what chance gives). A small group says how much one error moves it (one `??` in 20 moves: 4 points), instead of an abstract warning.
+6. **Rules for a Reader:** the profile explains the terms in plain words the first time (the transition to the endgame: few pieces left, at move 30 from 30 to 42 points of material), uses the ranges of five moves with their rates rather than counts over wide ranges, keeps apart the errors in tactical moments and in quiet positions, and never quotes the weights of the avatar, internal parameters of the engine.
+7. **Written at Every Run:** every run of Flows A and B (menu 1 and 2) writes the profile again with the package, puts it in the card and saves it next to the card as `Competitive_Profile_<player>.json`, with its check in `Competitive_Profile_<player>.verification.json`; both are listed among the generated files. A profile next to the card that the analyzer did not write (by hand or by an LLM, before 2.6.3) is kept as `Competitive_Profile_<player>.previous.json`. `verifica_profilo.py` with the package alone checks the profile next to it again (for example after a correction by hand) and updates the same file.
+8. **In the Offline Card:** the third tab of the card stays in the offline card of Flow L (section *Flow L: Offline Avatar Card*, point 11), so the player reads it next to the board.
+9. **Psychological Card, the Facts by the Analyzer and the Hypotheses by an LLM (`scheda_psicologica.py`):** next to the card, `Psychological_Card_Data_<player>.json` and `Psychological_Card_Prompt_<player>.txt`. Everything that is a fact is written by the analyzer: the facts of Part 1 (F1, F2...: the facts of the competitive profile, each in the section of the card it answers: when the errors come, advantage and disadvantage, where the choice is the player's own, what is steady, the clock) and the three priorities, the situations with the most serious errors above the average of the player, counting their rate and how often they come up, each with its claim of the profile and its exercises on the positions to study, never the same position twice. The data also hold the evidence behind the facts (the rows of the lowest Shashin zones carry a note: there the marks are missing by construction), the data not available, the positions (FEN, side to move, moves, mark, phase, kind of position, the zone before and after the move) and the code of the data. Open a chat with an LLM that reads attached files, attach the data file, paste the prompt under its line and send it. The prompt gives the answer line by line, and the LLM writes only what needs a coach: the hypotheses of Part 1 (*Hypothesis (F..): it could be ... To check: ...*, on facts of the file, weak when the facts are not conclusive, none where nothing is measured) and the coaching of each exercise (task, what to look at on the board, time).
+10. **The Check and the Card (`verifica_scheda_psicologica.py`):** save the answer of the LLM as it is as `Psychological_Card_Answer_<player>.md` next to the data and run `python verifica_scheda_psicologica.py output/Psychological_Card_Data_<player>.json` (on the server `venv/bin/python3`). It checks the code of the data (an answer written on other data is refused); that every hypothesis names facts of the file, ends with the way to check it, quotes only numbers of its facts and calls itself weak on facts that are not conclusive; that there is no clinical word and no hypothesis where nothing is measured; that every exercise has its task, what to look at and its time, that the pieces and squares it names are those of its FEN (*the knight on f3*, *the e4 pawn*, *attacked by*) and that it does not give the solution away. The result goes in `Psychological_Card_Answer_<player>.verification.json`. With errors it also writes `Psychological_Card_Answer_<player>.to_the_llm.txt`, the message to paste in the same chat: the corrected answer is saved over the old one and checked again. When the answer passes, the analyzer composes the card next to the data: `Psychological_Card_<player>.html`, to open in a browser and print to PDF, with the facts, the hypotheses, the priorities, a diagram for each exercise and the solutions at the end, and `Psychological_Card_<player>.md` (`--card-anyway` composes it even with errors). Every run of Flows A and B checks again an answer already there against the new data and composes the card again when it still holds. Exit: 0 verified, 1 to correct, 2 error. What no check can judge is whether a hypothesis is plausible and useful: that is for the coach, who reads only the hypotheses.
+
+## 🎚️ Avatar at the Player's Strength
+
+The avatar is the player in a tournament game. In Alexander his strength has two levers: the thinking system of his Elo band (`UCI_LimitStrength` and `UCI_Elo`: which terms of the evaluation are on) and his errors (`Simulate human blunders`: those of the blunder profile of the avatar, or those of his Elo). `handicap.py` mirrors the terms of the evaluation that the band switches off (`initHandicapMode()` in `src/handicap/evaluate_handicap.cpp`): below 2000 Elo pawn structure and passed pawns, below 2200 `Winnable`, below 2400 imbalances. Their weights in the avatar have no effect there, and the card says so.
+
+### Key Concepts
+1. **The Time of the Analysis Everywhere:** The annotations are made at a time per move (Flow A, `--time-per-move`), and every use of the avatar file plays at that time: the blunder profile (Flows A/B), the fidelity of Flow M, the strength test and the replies of the avatar on the board of Flow L. The annotated games write it (`AnnotatorProfile`; for games annotated by an older version Flow B takes `--time-per-move`), the card carries it (`card-meta`, `analysis_movetime_ms`), and Flow L reads it from there.
+2. **Strength Test (`verifica_forza_avatar.py`, or `--strength-games N` in Flow M):** A match of the avatar (`UCI_LimitStrength`, `UCI_Elo` of the player, the avatar file) against the same engine without avatar at the same Elo, 100 below and 100 above (`--offsets`). Everybody plays as in a tournament game, at the time per move of the analysis (`--movetime`, default 1000; Flow M gives the time of its annotations), with `Simulate human blunders` on (the avatar with the errors of its player, the references with those of their Elo, which is what makes them differ within an Elo band). The colours alternate on a set of balanced openings; a game that reaches 200 plies is adjudicated by the engine at full strength, thinking five times the time per move (4 pawns or more, otherwise a draw).
+3. **Verdict:** The Elo difference against the reference at the same Elo, with its 95% interval: passed within ±100 Elo with an interval inside ±200; failed when the whole interval is beyond ±100; otherwise inconclusive, and more games are needed (`--games`, default 40 per reference). Exit code 0 = passed, 2 = failed, 3 = inconclusive, 1 = error. `UCI_Elo` is not a FIDE Elo: the test checks that style and errors together keep the strength the engine gives to that Elo.
+4. **Long Runs:** The blunder profile makes the avatar play 1000 positions (`--blunder-max-positions`; a sample drawn at random from all the games, always the same for the same games) five times (alone, then four rounds), at the time per move of the analysis: about an hour at 2000 ms with 4 processes. With more than 40 processes the sample grows, 25 positions per process (a server with 184 plays all the moves of a player with up to 4600), in about the same time. The positions go to the processes in small batches and the log shows the progress about every two minutes, with the time left; an engine that does not answer for 5 minutes beyond its time is stopped and restarted (that position is left out), and processes that give no result for 30 minutes stop the run with an error.
+
+## 🧪 Tests
+
+`python -m unittest discover -s tests -v` (or `python -m pytest tests`) runs the non-regression tests, with no engine: the identity of the games and their duplicates, provenance and secrets, the contract of the card against the numbers of version 2.1 (`tests/data/golden`), the competitive profile and its validator, the player database of Flow M, the board, the games and the competitive profile of Flow L, the errors of the player chosen at the root (avatar lines, calibration, card, Flows G and L), the quiescence of the output of Alexander 10 (`tests/data/alexander10`), the choice model of the chess school on synthetic decisions, its `.ont` file and its use in Flows G and L, the tactical moments and the moves pending in SAN, the plan of the static analysis against the search (the script of the card, run with `node`), the evidences of the moment of the errors, the check of the competitive profile next to the card (also inside Flow 2, run twice), the psychological card (its facts and priorities, and the check of the answer of the LLM: an answer written by the rules passes and becomes the card, each mistake an LLM can make is caught), the five moments of the card in short (their verdicts against the tests of the evidence, the full card closed behind them), Flow N (the view of the school before the moves of the player only, the tactical moments without it, the database as it is without the player or the school, byte for byte, a second run that replaces the views, the strength limited to the Elo school of the player). The test games are synthetic, with no personal data. On GitHub `.github/workflows/ci.yml` runs them at every push and pull request (Python 3.10 and 3.12), with the check of the WebAssembly engine of Flow L (`node tests/validate_wasm.cjs`: the avatar applied, legal moves, the quiescence and a chess school loaded).
+
+## 🔄 What Changes in Version 2.6.7
+
+- **Flow N (14), Chess School Annotator:** a new flow writes the view of the chess school of a player before each of his moves in a PGN database, annotated or not (by Flows A, C, D: their annotations stay); without the player in the database or without his school, the database is written as it is (section *Flow N: Chess School Annotator*). In the launchers, choice 14.
+
+## 🔄 What Changes in Version 2.6.6
+
+- **Offline card of Flow L (1.5.1):** the board has Alexander 10 with the Master's Verdict of the patch of the verdict of Alexander (*In a nutshell* in a few lines: who is better and the material, the kings, the decisive passed pawns, the weak pawns, the task, the trades; the detailed sections with all their information, numbers included, and without contradictions), the same text as the static analysis of the card made by an Alexander with that patch; and the board shows the short reading first, as the card does: *In a nutshell* and *The plan*, the other sections on request (*The whole analysis*). The search does not change. Run Flow L again.
+- **The card in short:** the first tab of the card opens with five moments of the game (openings, tactics, positional choices, converting the advantage, endgames), each with its numbers, a verdict in plain words and its three most serious positions to study; the moment where the player loses the most serious errors beyond his average says so. The full card, every factor measured, follows closed behind a button (section *Flows A and B*, point 21). The numbers of the card and of its rows do not change. Run Flow 2 again (nothing is annotated again), then Flow L.
+
+## 🔄 What Changes in Version 2.6.5
+
+- **The facts by the analyzer, the hypotheses by the LLM:** the data of the psychological card hold the facts of Part 1, those of the competitive profile in the five sections of the card, and the three priorities with their exercises, chosen by the analyzer (the most serious errors above the average of the player, no position twice); the LLM writes only the hypotheses on those facts and the coaching of the exercises, in a structure the prompt gives line by line, so it can no longer misread a fact or copy a FEN or a solution badly (section *Competitive Profile*, point 9).
+- **The check and the card:** `verifica_scheda_psicologica.py` checks the answer of the LLM (the code of the data, the facts named, the numbers, the hints, the clinical words, the exercises, the pieces and squares against the FEN with python-chess, the solution not given away) and, with errors, writes the message to paste in the same chat; when the answer passes it composes the card to print, with a diagram for each exercise and the solutions at the end. Flows A and B check again an answer already there (point 10).
+- **The names of the files:** the answer of the LLM is saved as `Psychological_Card_Answer_<player>.md`; `Psychological_Card_<player>.html` and `.md` are the card composed by the analyzer. A `Psychological_Card_<player>.md` that the analyzer did not write (the answer of an LLM saved with 2.6.4) is kept as `Psychological_Card_<player>.previous.md`. Run Flow 2 (or 1) again to write the data and the prompt of 2.6.5.
+
+## 🔄 What Changes in Version 2.6.4
+
+- **Psychological card, the zone of a position:** in its data a position to study has the Shashin zone it had before the move, the one of the row of the card that lists it (`zone`), and the zone the move played led to (`zone_after_move`); until 2.6.3 it had only the second, so a won position spoiled by a `??` could read as lost.
+- **The lowest Shashin zones:** in the data of the psychological card their rows carry a note: in the lowest zone no move can get a mark, in the next two the marks are limited (at most `?!`, then no `??`), by construction; the prompt asks to read the notes, so the LLM does not take the missing marks of a lost position for a result of the player. The competitive profile no longer calls an accuracy above the average in those zones a strength.
+- **Nothing to compute, the priorities ready:** the data of the psychological card give the comparisons an LLM would compute (`serious_errors_times_average`, `serious_errors_above_average`), the entries to use for each section of Part 1 and the priority candidates: the facts of the profile with serious errors above the average of the player, sorted by how many more they are than his average would give, each with its claim and its positions. The split of the peak carries a note and counts as not conclusive.
+- **A fixed answer, and its check:** the prompt fixes the structure of the card (Markdown) and rules that a script checks. `verifica_scheda_psicologica.py` checks the answer of the LLM against the data (numbers, entries, exercises, hypotheses, forbidden words, hints, notes, data not available, priorities) and, with errors, writes the message to paste in the same chat of the LLM; a verified card becomes a page to print. Flows A and B check again a card already next to the card against the new data (section *Competitive Profile*, points 9 and 10).
+
+## 🔄 What Changes in Version 2.6.3
+
+- **The competitive profile is the third tab of the card:** Flows A and B write it themselves from the evidence package, with fixed rules, check it and put it in the card after *Multi-Factor Positions* (*Time Management* comes last); it is saved next to the card too. Nothing to write with an LLM or to load, and Flow L keeps the tab (section *Competitive Profile*, points 2, 7 and 8). The prompt for an LLM to write the profile is no longer written.
+- **The psychological card, for an LLM:** next to the card, its data and the prompt to paste: a reading of the player as a competitor, not of the technique, then three priorities with exercises built on the positions to study of the card, each tied to a claim of the profile (section *Competitive Profile*, point 9).
+- **Flow L from the menu:** when the offline card already exists it asks whether to overwrite it, or for another name, instead of stopping.
+
+## 🔄 What Changes in Version 2.6.2
+
+- **The competitive profile in English, like the card:** the prompt next to the card asks the LLM for the profile in English, in the words of the card (serious error, error, inaccuracy), with the field `language`, the sections *Measured facts*, *Hypotheses to check*, *Data not available* and the numbers with the decimal point and no thousands separator (section *Competitive Profile*, point 2).
+- **The tab of Flow L speaks the language of the profile:** title, subtitle, the line of the check and *How to check* are in English for a profile in English and stay in Italian for one written before (section *Flow L*, point 11); `<name>.validation.json` writes the language, and Flow L says it when it runs. Run Flow L again with the profile in English: the card and the evidence package stay as they are.
+- **Validator:** *confidence interval* is statistics, not the confidence of the player: it is no longer taken for a psychological cause.
+
+## 🔄 What Changes in Version 2.6.1
+
+- **Calibration of the errors at the root:** the first run on a real player showed it: of the attempts of the avatar only some become errors for the judge, and in a single cell the errors of a round are too few to correct its rate, or to choose the best round (it kept the first, with 7.3 errors every 100 moves against 11.7 of the player, when the second had 12.3). Now the share of attempts that become errors is measured phase by phase on all the rounds, the `??` come first, the rounds are four and the best one is chosen phase by phase; the log says which. Run Flow 2 again (nothing is annotated again), then Flows L and G.
+- **Sample:** 1000 positions, or 25 per process with more than 40 processes (`--blunder-max-positions`, 0 = all): on a server the avatar plays all the moves of the player, with a third of the noise.
+
+## 🔄 What Changes in Version 2.6
+
+- **The errors of the player chosen at the root:** with Alexander 10 and its patch of version 2.6 the avatar makes the errors of the player as often as he makes them and of the same kinds, by phase and Shashin zone (the `Errors(...)` lines of the avatar, section *Flows A and B*, point 8): on a move the engine decides whether it is an error and plays a move that loses as many zones, among those that looked good at the depth of the player. The errors added to the evaluation were absorbed by the search: with 4 seconds per move an avatar of 2300 Elo made a third of the errors of its player, even at the largest size. Run Flow 2 again on the annotated games with the new Alexander (nothing is annotated again), then Flow L and Flow G.
+- **Calibration:** the rates of the player less those of the avatar alone, then two corrections; the avatar plays the sample four times instead of five. With an Alexander without the patch, the errors added to the evaluation, as before.
+- **Card:** the table of the errors of the player and of the avatar has the `??` too; the note says how the avatar makes them (with the old way at its largest size, that it errs less than the player).
+- **Offline card of Flow L (1.5.0):** it accepts the `Errors(...)` lines, and the board has the engine with the errors chosen at the root (bundle 1.5.0). Run Flow L again on the cards.
+- **Flow G:** it refuses the sources of an Alexander that does not read the `Errors(...)` lines when the avatar has them (the executable would play without errors).
+
+## 🔄 What Changes in Version 2.5
+
+- **Tactical moments and quiet positions:** with annotations of Alexander 10 the card has a section that tells the errors of calculation (a check, a tactic or a threat pending) from the positional decisions, and it is a context of the second tab; the phases are defined in plain words. Run Flow B on the games annotated with Alexander 10: nothing is annotated again.
+- **The verdict of the static analysis:** first *In a nutshell* and *The plan*, the rest on request; when the plan starts with a move that is not the best move of the search, the card says so (the plan does not calculate: trust the search for the move, the plan for its ideas); the moves pending are in the notation of the game.
+- **Competitive profile:** definitions, ranges of five moves with rates and denominators, peak of the serious errors crossed with phase, kind of position and macro-area, rounds, colour, reaction to an error, and new rules in the prompt (section *Competitive Profile*). The validator accepts the citations of the definitions `[D..]`.
+- **The profile checked at every run:** the profile written by the LLM, saved next to the card as `Competitive_Profile_<player>.json`, is checked by Flows A and B against the new evidence, which also say whether it must be written again; without a profile, the command to check it (section *Competitive Profile*). `verifica_profilo.py` finds the profile next to the package by itself.
+- **Offline card of Flow L (1.4.0):** the verified competitive profile next to the card becomes the tab *Competitive Profile* (section *Flow L*, point 11). Run Flow L again on the cards that have a profile.
+- **Card:** schema 2.2 (statistics `position_kind`; fields only added).
+
+## 🔄 What Changes in Version 2.4
+
+- **Alexander 10 (branch `ontology`):** the static analysis of a position only if it is quiescent, and the chess school (option `Chess School`). Positions with a check, a tactic or a threat pending have no static analysis anywhere: annotated PGN (`Q=N`), tables of the card and avatar, analysis buttons (they show what is pending). Section *Flows A and B*, point 19.
+- **Chess school of the player:** Flows A/B write `school_<name>.ont` next to the avatar, extracted from his games by a choice model (point 20), and list its principles in the card; the avatar plays with it in the calibration of its errors, the strength test, Flow M, the engine of Flow G and the board of Flow L. Alexander 10 is used as it is (`eval` and the option `Chess School`), the analyzer needs `numpy` (`pip install -r requirements.txt`). Options `--no-school`, `--output-school`, `--school-z`, `--school-max-decisions` (Flows A/B) and `--input-school` (Flows G and L; `none` = the base ontology).
+- **Board of Flow L (bundle 1.4.0):** Alexander 10 in WebAssembly, with the chess school of the card (block `embedded-school`); with the base ontology it searches and evaluates as 9.4 (`same_search_as`). Run Flow L again on the cards.
+- **Flow G:** the chess school built into the executable (default of `Chess School`); the launchers ask for it and print the name of the universal executable.
+- **Card:** schema 2.1 (`card-meta` with `chess_school`: its file, principles and check on the games kept apart, or why it was not generated; the analysis of a position that is not quiescent shows what is pending). A card made from games annotated with Alexander 10 has fewer moves in its tables than one annotated with 9.4: the moves not quiescent are left out, as the moves in check. The player database never mixes the two: to move to Alexander 10 open a new database with the games of `originals/` (Flow M, *Comparable Annotations*).
+
+## 🔄 What Changes in Version 2.3
+
+- **Avatar from the annotations:** the weights of the avatar are again the percentages of the card, from the annotations of Flow A (Alexander with every weight at 100): the tuning with the engine is gone, and with it `--tune-depth`, `--tune-max-positions` and `--tune-fast` (`--no-tune-avatar` is still accepted and does nothing). The avatars made again with Flow B change.
+- **No depth:** every use of the avatar file plays at the time per move of the analysis, written in the annotated games (`AnnotatorProfile`; for games annotated by an older version, `--time-per-move`, which the launchers ask in Flow 2): blunder profile, fidelity of Flow M, strength test, offline card. Handicapped Depth, which gives the most spontaneous move of an Elo, is not used.
+- **Blunder profile:** the errors of the player are read from all his annotated moves; the avatar plays a sample of 1000 positions (`--blunder-max-positions`) at the time of the analysis, and its moves are judged as the annotations judged his. No more `Blunders(depth)`: Alexander treats a missing line as 0, and Flow L still accepts the avatars that have it.
+- **Board of Flow L (bundle 1.3.0):** the avatar replies at the time per move of the analysis, written in the card (`--card-avatar-time`), with its errors; `--card-avatar-depth` is gone.
+- **Strength test:** every engine with `Simulate human blunders` on, at the time per move of the analysis (`--movetime`).
+- **Card:** schema 2.0 (`card-meta` without `avatar_tune_depth`, with `analysis_movetime_ms`: the time per move of the analysis, which Flow L reads); under the table of the avatar, the note says that the weights are the percentages, and the profile part how the errors of the avatar were found.
+- **Long runs:** the log shows the progress about every two minutes, with the time left, and an engine that stops answering no longer blocks the run.
+
+## 🔄 What Changes in Version 2.2
+
+- **Tuning depth:** `--tune-depth auto` (the default) tuned the avatar at the Handicapped Depth of the player's Elo instead of depth 8 (in version 2.3 the tuning is gone: the weights come from the annotations).
+- **Replies of the avatar in Flow L:** at the strength of the player instead of the depth of the candidate moves (in 2.2 with Handicapped Depth; in 2.3 at the time per move of the analysis, with his errors).
+- **Third tab of the card:** *Time cause* becomes *Clock context*: what the clock showed when an error was made is an association, not the proof of a cause.
+- **Lichess token:** no token is written in the code any more; give your own to the proxy (`LICHESS_TOKEN`, `analysis_data/secrets/lichess_token.txt` or `--lichess-token`). ChessDB is reached over https.
+- **Annotated PGN:** new headers (`GameID`, provenance of the annotations), ignored by the older versions; version 2.2 reads the PGNs annotated before (without provenance: the card says so in `card-meta`).
+- **Card:** the same numbers as version 2.1 on the same annotated PGN; the additions are the games under the positions, the games of the card, the line `Card:` in the header and the files next to the card (`--no-card-games`, `--no-commented-pgn` and `--no-evidence` leave them out).
+- **Repository:** personal data, caches, exports, the player databases and the secrets are excluded by `.gitignore`; `.gitattributes` keeps the board bundle and the `.sh` scripts with their line endings, on Windows too. Details, in Italian, in `LEGGIMI_PATCH.md`.
+
+## 🔄 Alexander 9.4 and ShashChess 43
+
+- **Cards and avatars keep their format:** the UCI options, the classical evaluation, the handicap mode (thinking system and Handicapped Depth of every Elo) and the output of `eval` are those of Alexander 9.3 and ShashChess 42.3. Alexander 9.4 searches differently (the search of ShashChess 43: each side with its own Shashin style, Capablanca-Tal and total chaos with their own search type, quiescence and null move corrected), so the marks and the evaluations of games annotated with 9.4 can differ from those of 9.3.
+- **Blunder profile:** Alexander 9.4 reads the `Blunders(...)` lines of the avatar: the calibration of Flows A/B, the strength test and the board of Flow L use them with `Simulate human blunders`. Flow G builds the avatar engine from the 9.4 sources with the profile inside (`Simulate human blunders` and `Handicapped Depth` stay off by default, as before).
+- **Experience (Flow F):** the key of a position is the one of the two engines, without the 50-move-rule adjustment (see Flow F).
+- **Player database (Flow M):** the annotations of a database are tied to the fingerprint of its engine, so games annotated with Alexander 9.4 are not added to a database annotated with 9.3: to move to 9.4 open a new database with the games of its `originals/` folder (Flow M, *Comparable Annotations*).
+- **Board of Flow L:** from version 2.4 the bundle carries Alexander 10, which with the base ontology searches and evaluates as 9.4; `wasm/alexander-10-wasm.patch` and `wasm/LEGGIMI.md` rebuild it from the sources.
+
+## 🛠 Troubleshooting
+
+- **Lichess HTTP 401 Errors**: If querying Lichess directly fails, ensure you are running `livebook_proxy.py` in `-e H` mode, with a personal API token: no token is written in the code, and without one the requests are anonymous. Give it with the environment variable `LICHESS_TOKEN`, the file `analysis_data/secrets/lichess_token.txt` or `--lichess-token 'your_token'`.
+- **Missing src/**: Ensure you are running the script from the root folder.
+- **Engine Permission**: On Linux/Mac, ensure `chmod +x` is applied to the engine executable and to `hashkeygenerator`.
+- **Pillow Dependency**: Flow G requires the `Pillow` Python library (`pip install Pillow`) for resizing and converting the photo of the player to the Fritz/ChessBase BMP format.
+- **Flow G, `mingw32-make` not found**: On Windows the build looks for MSYS2 in `C:\tools\msys64`; set the environment variable `MSYS2_ROOT` if it is installed elsewhere.
+- **Flow G stops before compiling**: A source replacement did not find its text: the Alexander sources have changed and Flow G must be realigned to them.
+- **Avatar from an older annotated PGN**: The log warns that the after-move snapshots are missing: run Flow B once with `--add-after-snapshot` (answer `y` in the launchers).
+- **Third tab of the card: 'No clock times'**: The annotated PGN has no `[%clk]` / `[%emt]`: either the original games have none, or the PGN was annotated by an older version, which lost them. In the second case run Flow B with `--clocks-from ORIGINAL.pgn` (in the launchers, give the original PGN when asked): the games are found by their moves, the PGN is rewritten and the previous one kept as `.bak`.
+- **No engine buttons in the card**: The engine was not found (`--engine-path`; for ShashChess `--shashchess-path`, used only from 2400 Elo), or `--no-traces` was given. Only the positions listed in the card get the static analysis, the most serious first, up to `--trace-max-positions`.
+- **The static analysis suggests a move different from the best move**: It is expected: the buttons show the engine's evaluation at depth 0 (no search), which does not see tactical blows; the best move of the card comes from a search. Use the analysis for the plans and the features of the position, the best move for the concrete answer.
+- **The analysis shows the whole technical trace instead of the Master's Verdict**: The engine is an older version (Alexander before 9, ShashChess before 42), whose output has no verdict: the card shows it whole, as before.
+- **No logo in the card**: No `--player-logo`, no `<avatar>_logo.*` or `<avatar>.*` image next to the avatar, no Wikipedia page of a chess player with that name and no photo in his FIDE profile (or no connection, or `--no-logo-download`, or several FIDE players with that name and no Elo that tells them apart, or a player named with a single word, such as an online account). Give his FIDE id with `--fide-id`, or an image with `--player-logo`, or put it next to the avatar.
+- **A player written with the initial is not recognized**: `Piscopo,P`, `Piscopo, P.`, `Piscopo P` and `P. Piscopo` are recognized as `Pierluigi Piscopo` (same surname, forename equal or given by its initial). Two different full forenames (`Polgar, Judit` and `Polgar, Susan`) are never the same player.
+- **Flow L, `Bundle alterato` / `Bundle non valido`**: `assets/flow12/head.html`, `body.html` and `bundle.json` do not belong together: restore the three files from the repository. A checkout with CRLF line endings (git `core.autocrlf`) is not a cause: the bundle is compared by its content.
+- **Flow L, `Card gia integrata da una versione precedente`**: The input is a card with a board made before Flow L: give the original card of Flows A/B.
+- **'This browser cannot unpack the engine traces'**: The static analyses of a large card are stored compressed: open the card with a recent version of Chrome, Edge, Firefox or Safari.
+- **Pawn Structure 'Insufficient data', Initiative all 'in balance', no static centre**: A card made by an older version. Regenerate it with Flow B from the annotated PGN (option 2 of the launchers, with the Elo given to Flow A): the pawn structure is read again from the positions of the PGN, whatever version of Alexander annotated it, and below 2200 Elo the initiative is shown as not available. No new analysis is needed: the static centre is in the trace of the engine, not in its evaluation, so marks and evaluations do not change; Flow A is needed only to bring marks, evaluations and avatar to a newer Alexander. The correction of the static centre in Alexander (`handicap/trace/pawns_element.cpp`) concerns only the engine's own trace (Flows C and D, the GUI).
+- **The avatar errs less than the player (the table under the avatar in the card)**: the errors are added to the evaluation (an Alexander without the patch of version 2.6, `Blunders(...)` lines in the avatar), and its search absorbs them: the card says so when even the largest size is not enough. Use Alexander with the errors chosen at the root and run Flow 2 again. With the errors at the root a small gap is left by the positions in which no move loses as many zones as the error drawn, or no blunder would have escaped the player.
+- **Blunder profile skipped: the engine does not read blunder profiles**: Alexander before 9.4 ignores the `Blunders(...)` lines, so the calibration is skipped and the avatar plays without simulated errors. Use Alexander 9.4 or later, which reads them (`src/handicap/evaluate_handicap.*`, `src/uci.cpp`).
+- **Chess school not generated (the reason is in the log and in the card)**: `the engine has no chess school`: use Alexander 10 (branch `ontology`). `numpy is not installed`: `pip install -r requirements.txt`. `N decisions of the player` or `N games`: too few games (at least 300 quiescent moves of the player in 12 games). `no condition ... with robust z >= 4`: on these games no principle reaches the threshold (more games, or a lower `--school-z`, with more risk of chance principles). `the school does not explain the games kept apart better`: the principles found do not hold on new games. In every case the engine uses the base ontology, its evaluation as it is.
+- **Many moves without static analysis**: With Alexander 10 a position where a check, a tactic or a threat is pending has none (about 40-50% of the moves of a game): it is expected, and the analysis button shows what is pending. The tables of the card count the quiescent moves only.
+- **Flow G, `I sorgenti di Alexander non hanno la scuola scacchistica`**: A school was given with `--input-school`, but the sources are older than Alexander 10: use the sources of the branch `ontology`, or `--input-school none`.
+- **PGN Encoding**: The parser automatically handles standard UTF-8 and sanitizes Latin-1 (ChessBase) PGNs to prevent crashes.
+- **Flow E, database improved by an older version**: Its Elo was not updated, and the real results are no longer in it: run Flow E again on the original database.
+- **Flow E, every game a draw after the adjudication**: Made by an older version, whose default threshold (`--wp-threshold 0.99`) gave a win only with a Win Probability of 99%: every game not yet decided at the cut became a draw, also with a clear advantage, and the Elo moved for those draws only (a match of draws stayed all draws). Run Flow E again on the original database: 50% is now a draw and any other Win Probability a win.
+- **Flow E, match between engines, the Elo of the engines did not change**: Made by an older version, where the label given to the engine in the GUI moved only with the results changed by the adjudication (none, when the adjudication confirms them) and the games of a rapid or blitz match stayed out of the update. Run Flow E again, on the original match or on the database improved by that version: an Elo that is the same in all the games of an engine is taken as the label. A match written by another GUI is recognized by `WhiteType` / `BlackType` "program" on both sides or by two engine names; otherwise add those two tags to its games.
+- **Flow E, match between engines, the Elo changes although no result changed**: Not a fault: there the Elo of the header is the label of the GUI, and it is computed again from all the adjudicated results (Key Concepts of Flow E, point 10). The report gives the Elo of every engine after its last game.
+- **Flow E, Elo far from the official one**: It is the effect of the adjudicated results, not a fault: every game gets the result of the position at the cut (50% a draw, otherwise a win), so a player who was often better at the cut than at the end of his games goes up, one who was often worse goes down. The report `<output>_elo.txt` shows it year by year; `--no-elo-update` keeps the Elo of the input.
+- **Flow E, games left out as "no player of the database in the game"**: In a player's database, the games in which his name is written in a way that is not recognized as his (another transliteration, without FIDE id). Make the spelling the same in the PGN and run the flow again, or give his name with `--player-name`: he is then recognized by his name as in Flows A, I and J.
+- **Flow E, `--player-name both` in a player's database**: The opponents' Elo changes too, from their second game in the database on: their correction rests on the few games of theirs that the database holds, so most of them keep the Elo of the PGN or move by a few points. To update the player's Elo only, give his name instead of `both`.
+- **Flow I, HTTP 429 from Lichess**: Lichess is asking to slow down. The flow waits a minute and tries again by itself; if it gives up, run it again later or give a PGN database with `--games-db`.
+- **Flow I, The Week in Chess does not answer**: After three issues in a row not downloaded the flow stops downloading and goes on with the issues already in `analysis_data/twic`. The download resumes where it stopped at the next run; missing issues can also be downloaded with a browser and put in that folder.
+- **Flow I, few or no games from Chess.com**: Normal for most accounts: online games are mostly bullet, blitz and rapid, and Flow I keeps only the long ones (exit code 3 when none is left). The report says how many games were left out when downloading, by speed. To keep the rapid games too: `--min-game-minutes 10`, or 10 in the launchers when they ask for the minutes. A wrong account gives `there is no account '...' on Chess.com`.
+- **Flow I, exit code 3**: Not an error: fewer good games than needed (`DATA NOT SUFFICIENT`).
+- **Flow K, `zstandard` missing**: The monthly Lichess broadcast database is not read and the Lichess API covers those months instead (slower: one request per tournament). Install it with `pip install zstandard`.
+- **Flow K, a monthly file damaged**: It is deleted, the Lichess API covers that month, and the file is downloaded again at the next run.
+- **Flow K, fewer games than requested**: All the quality games the sources hold were written; the report says how far back the sources were read. `--games-since`, `--twic-first-issue` and `--games-sources` limit the search.
+- **Flow L, the avatar plays much stronger than the player**: The board was made before version 2.2: run Flow L again (card and avatar are not analysed again). An avatar without blunder profile errs as its Elo, not as the player: make it again with Flow B and Alexander 9.4.
+- **Flow L, a card without the `Elo:` line**: Made before that line existed. At the question on the Elo give the Elo of the player, or press Enter and give the annotated PGN asked right after: the avatar takes the Elo of the player in his most recent game (on the command line: `--input-pgn`, or `--card-engine-elo`).
+- **Flow L, no `🔎 Games` button**: The card does not carry its games: it was made before version 2.2, or with `--no-card-games`. Give its annotated PGN with `--input-pgn`, or make the card again with Flow B.
+- **Flow B seems stuck**: Version 2.2 tuned the avatar on all the positions at the Handicapped Depth of the Elo: with a database of 900 games it meant days, with no line in the log after `Avatar tuning on the player's moves`. From version 2.3 there is no tuning, and the blunder profile writes a line of progress about every two minutes, with the time left: about an hour for 1000 positions at 2000 ms per move with 4 processes (`--blunder-max-positions` changes it).
+- **A different avatar after moving to version 2.3**: The weights are again the percentages of the card, from the annotations (version 2.2 tuned them with the engine), and the blunder profile is calibrated at the time per move of the analysis. The numbers of the card do not change.
+- **Flow M, exit code 3 (`DATA NOT SUFFICIENT`)**: Not an error: once the duplicates are out, fewer new games than `--min-new-games` (40); the database is unchanged. Collect more games, or use `--force-block`.
+- **Flow M, exit code 4**: The new games would be annotated with an engine or settings different from those of the database (the message lists the differences): use the engine and the settings of the first block, or open a new database with `--player-db` and give it the games of `originals/`.
+- **Flow M, `Flow 2 failed`**: Flow B, which makes card and avatar on the whole database, stopped: the new games are already in the database, card and avatar of the block are missing. Run Flow B on the `annotated.pgn` of the database.
+- **Flow M, `candidate ... rejected`**: Not a fault: on the games of the new block it imitated the player less than the promoted avatar, which stays in use. `--promote-avatar vN` promotes it anyway.
+
+**Author:** [amchess/Alpha-Chess]
+**License:** MIT
+**Engine Credit:** Alexander Engine by Andrea Manzo
