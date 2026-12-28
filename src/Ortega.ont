@@ -1,5 +1,6 @@
 # =================================================================================================
-# CUBAN SCHOOL - layer 5: Lexy Ortega, "the colour" and "the technique" (lessons 1-3, December 2026)
+# CUBAN SCHOOL - layer 5: Lexy Ortega, "the colour", "the technique", "the schemes", "the queen for
+# rook and piece" (lessons 1-5, December 2026)
 #
 # LESSONS 1-2. The meta-concept of the Cuban school according to GM Lexy Ortega: the COLOUR
 # ADVANTAGE. It has two constitutive components, built in either order and often 10-15 moves apart:
@@ -14,29 +15,42 @@
 # LESSON 3. The technique: every exchange (of the queens above all) must have a purpose, and the
 # advantage is realised by a procedure. See the section "Lesson 3" below.
 #
+# LESSON 4. Thinking in schemes (target positions, not moves) and Capablanca's template: hanging
+# pawns or a central majority against a queenside majority, with their usage instructions (which
+# pieces to exchange, which endgame to reach). See the section "Lesson 4" below.
+#
+# LESSON 5. The queen for rook and piece: the unit of measure is the coordination; the group of
+# pieces counts, not the sum of the units, and activity counts, not the pawn. See the section
+# "Lesson 5" below.
+#
 # Codification and validation. The colour facts (colour_weight_edge, colour_holes,
 # colour_advantage, colour_control, pieces_on_colour, fianchetto, king_colour_holes,
-# majority_spoiled) are in the patch of ont_features.cpp; lesson 3 uses the derived facts of the
-# metamodel (blocks 'fact': weak_pawns, pieces_off, winning_factor), so this file needs the engines
-# with the metamodel extension (colour argument and derived facts). The value of each rule was
+# majority_spoiled) are in the patch of ont_features.cpp, with hanging_pawns for lesson 4; lessons
+# 3-5 use the derived facts of the metamodel (blocks 'fact': weak_pawns, pieces_off,
+# winning_factor, minors_off, central_majority, queen_for_rook_piece), so this file needs the
+# engines with the metamodel extension (colour argument and derived facts) and the word
+# hanging_pawns. The value of each rule was
 # tested on the move choices of Capablanca, Rubinstein, Smyslov and Karpov (same choice model and
 # hold-out as the meta-Cuban layers):
 #   * confirmed, with a value (ORTE-001..004): permissive squares of the own colour, having more of
-#     them than the opponent, the weak colour around the own king, the intact fianchetto;
+#     them than the opponent, the weak colour around the own king, the intact fianchetto; and, from
+#     lesson 5 (ORTE-041), the mobility of the side with rook and piece against the queen;
 #   * NOT confirmed at equal engine evaluation (score 0: the school says them, it does not score
 #     them): the extra weight alone, the combined colour advantage, the spoiled majority, the
-#     positional exchange sacrifice (ORTE-010..013), and all the rules of lesson 3 (ORTE-020..028,
-#     details in their section). Ortega himself: "bishop for knight, alone, is worth nothing;
+#     positional exchange sacrifice (ORTE-010..013), all the rules of lessons 3 and 4 (ORTE-020..028
+#     and ORTE-030..036) and the other rules of lesson 5 (ORTE-040, ORTE-042..045); details in
+#     their sections. Ortega himself: "bishop for knight, alone, is worth nothing;
 #     it makes sense only if it builds a colour advantage". Calibrate them with matches (step 5 of
 #     the workflow) before giving them a score.
 # Hold-out (all legal moves): log-likelihood per decision -2.6448 -> -2.6426 with ORTE-001..004,
-# better for each of the four masters. Lesson 3 adds no value, so it leaves the evaluation as it is.
+# better for each of the four masters. Lessons 3 and 4 add no value; lesson 5 adds ORTE-041,
+# which changes the evaluation only with rook and piece against the queen.
 # =================================================================================================
 
-school      "Cuban school: Lexy Ortega - the colour and the technique"
+school      "Cuban school: Lexy Ortega - the colour, the technique, the schemes, the queen for rook and piece"
 extends     "Karpov.ont"
 author      "Lessons of GM Lexy Ortega to Andrea Manzo, formalised and tested on the meta-Cuban database"
-description "The colour advantage (extra weight on a colour complex plus a permissive enemy structure) and the technique: exchanges with a purpose, the winning factor."
+description "The colour advantage (extra weight on a colour complex plus a permissive enemy structure), the technique (exchanges with a purpose, the winning factor), Capablanca's template (hanging pawns, central majority against queenside majority) and the queen for rook and piece (the group and its activity)."
 
 # -------------------------------------------------------------------------------------------------
 # The meta-concept and its components (concepts with 'holds': realised for a side)
@@ -147,6 +161,7 @@ end
 principle ORTE-010
   name     "Colour advantage: extra weight and permissive structure on the same colour"
   concept  Colour
+  when     colour_advantage(us) >= 1
   requires ColourAdvantage
   scale    colour_advantage(us)
   score    0cp 0cp
@@ -168,6 +183,7 @@ end
 principle ORTE-012
   name     "Enemy majority spoiled"
   concept  Colour
+  when     majority_spoiled(us) >= 1
   requires MajoritySpoiled
   score    0cp 0cp
   where    majority_spoiled(us)
@@ -178,6 +194,7 @@ end
 principle ORTE-013
   name     "Positional exchange sacrifice: the three criteria"
   concept  Colour
+  when     material_diff(us) <= -1 and material_diff(us) >= -3 and rooks(them) > rooks(us)
   requires ExchangeSacrifice
   requires ColourAdvantage
   requires PassiveEnemyRooks
@@ -391,4 +408,325 @@ principle ORTE-028
   score    0cp 0cp
   say      "{Side} has two minor pieces for a rook but they are not the more active: without activity the rook and the pawns prevail."
   source   "Ortega, lesson 3 (two pieces for a rook: on condition of activity). Data: right direction, z=-0.9, few cases"
+end
+
+# =================================================================================================
+# LESSON 4: thinking in schemes and Capablanca's template
+# =================================================================================================
+# Thinking in schemes: imagine the fight as a sequence of diagrams, target positions, not as moves
+# to calculate. Capablanca, at move 12 of the open Spanish, already sees the endgame he wants
+# (exchanges, then rooks and queen) and why it is won: first spoil the enemy majority, then tie
+# the enemy pieces by attacking a point (the two weaknesses), then mobilise the own majority, with
+# economy. The scheme concerns the whole game, not only the endgame (Capablanca - Salwe, Lodz 1913).
+# With an extra pawn he builds a configuration (Capablanca - Ragozin, Moscow 1936: pawns b4 and f4,
+# knight d4, rook c3): the 5th rank dominated, the enemy king restricted, the lever ...c5-c4
+# prevented; then knight and king support the pawns. A fixed, rectilinear idea, not calculation.
+# In the endgame a scheme is a small set of target positions: the zugzwang with the bishop, the
+# triangulation with the king (the knight cannot lose a tempo: put it where it takes the squares),
+# the rook ending with the pawn on the 7th (a second passer on the g or h file does not win: it
+# must be at least on the f file), the king move with a double function (Kramnik - Timman, Wijk
+# aan Zee 1999: 22 moves planned with three pieces of knowledge).
+# Capablanca's template (the queen's gambit after ...c5 and the exchanges on d4/d5: Cambridge
+# Springs, Nimzo-Indian, semi-Slav...) leads to two structures: hanging pawns, or a central
+# majority against a queenside majority. Its usage instructions: hanging pawns create initiative
+# only with at least three minor pieces; the central majority needs pieces (attack, a strong
+# passer): with two minor pieces it is already hard to play, with one it is impossible; so the
+# side with the queenside majority exchanges minor pieces and the queens, and the endgame favours
+# it. The rooks of the central majority go behind its pawns (Botvinnik), not on the c file where
+# they are exchanged (Rowson - Ortega, Porto Mannu 2007; Ikonnikov - Dominguez, Capablanca Memorial 2004). The
+# template comes with the endgames that justify it (knight, bishop and queen endings with the
+# queenside majority: the distant passer as a decoy, a break to open a road for the king).
+#
+# Validation (same choice model, ALL the legal moves, 60110 decisions; what the masters did BEYOND
+# the engine and the whole meta-Cuban system):
+#   * the direction of the template holds throughout, below the threshold. On every queenside
+#     majority against a central majority the queenside side gains in the endgame (z 2.8), without
+#     queens (z 1.8), per minor piece exchanged (z 1.9); the central side loses with two minor
+#     pieces or fewer (z -2.2), with one or none (z -3.7: the closest to a confirmation, but slightly
+#     worse on the hold-out games). The rules count only the structure of the template, with
+#     healthy majorities, where the signal is weaker (z 1.2, 1.4, 0.3; -0.8, -0.9);
+#   * a healthy majority without queens: right direction (z 1.6);
+#   * hanging pawns (new word hanging_pawns): few cases; with two minors or fewer the right
+#     direction (z -0.6), with three or more no sign of the dynamic compensation (z -0.9);
+#   * no signal beyond the engine: own majority against a spoiled enemy majority (z 0.1).
+# So the rules of lesson 4 are verbal (score 0). Thinking in schemes is a method and the endgame
+# knowledge is procedure: Ortega's note for the avatar is to store templates with their usage
+# instructions (which exchanges, which endgame), as a neural network stores patterns.
+# -------------------------------------------------------------------------------------------------
+
+concept Template parent School
+  name "Capablanca's template"
+  doc  "Lesson 4: pawn configurations with their usage instructions (which pieces to exchange, which endgame to reach)."
+end
+
+fact minors_off
+  name    "Minor pieces exchanged"
+  concept MinorPieces
+  type    count
+  range   0 8
+  doc     "how many of the eight minor pieces of the start are no longer on the board"
+  value   clamp(8 - minors(us) - minors(them), 0, 8)
+end
+fact central_majority
+  name    "Central majority"
+  concept PawnStructure
+  type    flag
+  range   0 1
+  doc     "1 with more pawns than the opponent on the d and e files"
+  value   if(central_pawns(us) > central_pawns(them), 1, 0)
+end
+
+concept CentralMajority parent Template
+  name  "Central majority against a queenside majority"
+  doc   "More pawns on the d and e files, against a healthy queenside majority: it needs pieces (attack, a strong passer)."
+  holds central_majority(us) == 1 and queenside_majority(them) == 1 and majority_spoiled(us) == 0
+end
+concept QueensideMajorityVsCentre parent Template
+  name  "Queenside majority against the centre"
+  doc   "A healthy queenside majority against an enemy central majority: every exchange of minor pieces, and of the queens, favours it."
+  holds queenside_majority(us) == 1 and central_majority(them) == 1 and majority_spoiled(them) == 0
+end
+concept HangingPawns parent Template
+  name  "Hanging pawns"
+  doc   "The c and d (or d and e) pawns alone on half-open files: dynamic with three minor pieces, a target with two or fewer."
+  holds hanging_pawns(us) >= 2
+end
+concept MajorityScheme parent Template
+  name  "Capablanca's majority scheme"
+  doc   "Spoil the enemy majority, tie its pieces to a point, then mobilise the own majority."
+  holds (queenside_majority(us) == 1 or kingside_majority(us) == 1) and majority_spoiled(us) >= 1
+end
+
+relation QueensideMajorityVsCentre opposes CentralMajority "{Side}'s queenside majority faces {Them}'s central majority: Capablanca's template, every exchange of minor pieces takes venom from the centre."
+relation MajorityScheme part_of MajoritySpoiled "{Side} follows Capablanca's scheme: the enemy majority spoiled, the own one to mobilise."
+
+principle ORTE-030
+  name     "Queenside majority against the centre: the exchanges favour it"
+  concept  Template
+  when     queenside_majority(us) == 1 and central_majority(them) == 1 and majority_spoiled(them) == 0
+  requires QueensideMajorityVsCentre
+  scale    minors_off(us)
+  score    0cp 0cp
+  say      "{scale} minor pieces are off: {Side}'s queenside majority gains on {Them}'s central majority with every further exchange."
+  source   "Ortega, lesson 4 (Capablanca's template; Rowson - Ortega, Porto Mannu 2007). Data: right direction, z=1.9 (0.3 with the healthy majority only)"
+end
+
+principle ORTE-031
+  name     "Without queens the queenside majority prevails"
+  concept  Template
+  when     queenside_majority(us) == 1 and central_majority(them) == 1 and majority_spoiled(them) == 0
+  requires QueensideMajorityVsCentre
+  requires Queenless
+  score    0cp 0cp
+  say      "The queens are off: {Side}'s queenside majority is worth more than {Them}'s central majority, which has lost its attack."
+  source   "Ortega, lesson 4 (Capablanca's template: the endgame favours the queenside majority). Data: right direction, z=1.8, in the endgame z=2.8 (1.4 and 1.2 with the healthy majority only)"
+end
+
+principle ORTE-032
+  name     "The central majority needs pieces"
+  concept  Template
+  when     central_majority(us) == 1 and queenside_majority(them) == 1 and majority_spoiled(us) == 0 and minors(us) <= 2
+  requires CentralMajority
+  score    0cp 0cp
+  where    central_pawns(us)
+  say      "{Side}'s central majority ({where}) has two minor pieces or fewer: without pieces it loses its venom, {Side} should avoid further exchanges."
+  source   "Ortega, lesson 4 (two minors: hard; one: impossible). Data: right direction, z=-0.8 in the template; on every central majority z=-2.2, with one minor or none z=-3.7, not confirmed on the hold-out"
+end
+
+principle ORTE-033
+  name     "Hanging pawns with two minor pieces or fewer"
+  concept  Template
+  when     hanging_pawns(us) >= 2 and minors(us) <= 2
+  requires HangingPawns
+  score    0cp 0cp
+  where    hanging_pawns(us)
+  say      "{Side}'s hanging pawns ({where}) have two minor pieces or fewer behind them: a target more than a force."
+  source   "Ortega, lesson 4 (hanging pawns need at least three minor pieces). Data: right direction, z=-0.6, few cases"
+end
+
+principle ORTE-034
+  name     "Hanging pawns with three minor pieces"
+  concept  Template
+  when     hanging_pawns(us) >= 2 and minors(us) >= 3
+  requires HangingPawns
+  score    0cp 0cp
+  where    hanging_pawns(us)
+  say      "{Side}'s hanging pawns ({where}) have three minor pieces: they can create initiative, and the pieces must stay on."
+  source   "Ortega, lesson 4. Data: z=-0.9, no sign of the dynamic compensation"
+end
+
+principle ORTE-035
+  name     "Capablanca's majority scheme"
+  concept  Template
+  when     (queenside_majority(us) == 1 or kingside_majority(us) == 1) and majority_spoiled(us) >= 1
+  requires MajorityScheme
+  overrides ORTE-012
+  score    0cp 0cp
+  where    majority_spoiled(us)
+  say      "{Them}'s majority is spoiled ({where}) and {Side} has its own: first tie {Them}'s pieces to a point, then mobilise the majority."
+  source   "Ortega, lesson 4 (Capablanca's scheme in the open Spanish; Capablanca - Salwe, Lodz 1913). Data: z=0.1, no signal beyond the engine"
+end
+
+principle ORTE-036
+  name     "A healthy majority counts more without queens"
+  concept  Template
+  when     (queenside_majority(us) == 1 or kingside_majority(us) == 1) and majority_spoiled(them) == 0 and queens_on == 0
+  score    0cp 0cp
+  say      "Without queens {Side}'s healthy majority counts more: it can make the passed pawn of the endgame."
+  source   "Ortega, lesson 4 (the usage instructions of the template are endgames). Data: right direction, z=1.6"
+end
+
+# =================================================================================================
+# LESSON 5: the queen for rook and piece
+# =================================================================================================
+# The unit of measure of these positions is not the centipawn but the coordination of the pieces.
+# Beyond the forcing variations the queen is given in two ways: for a group of pieces superior to
+# the enemy group because better coordinated (a group is worth more than the sum of its units), or
+# for rook, piece and a strong passed pawn, at least on the 5th rank. A player who is losing also
+# gives it for almost nothing, to confuse matters; to win he must bring the game back to one of
+# the two forms.
+# The value of a unit depends on the board. The queen is worth 9 because it acts on both flanks;
+# with the fight on half of the board it loses half its power, and so does the rook, while a knight
+# on one flank is worth a little more than 3 (the opening diagram: rook and knight 5.5 against a
+# queen 4.5).
+# The usage instructions. The side with rook and piece keeps its group (every exchange of one of
+# its coordinated pieces loses the group value: the theory says do not exchange) and divorces the
+# enemy queen from its rook (Khalifman - Karpov, Dos Hermanas 1993: ...Nd4, and the white rook
+# never plays with the queen). The side with the queen simplifies and brings its rook into play at
+# once (Khalifman's error: f4 to keep the pawns, the mentality of the extra material). The typical
+# errors, the same in the 160 games Ortega studied before the engines: the side without the queen
+# goes hunting a pawn and ruins its coordination, or allows the coordination of the enemy queen
+# with its pieces. Activity counts, not the pawn. Coordination is seen, not calculated: pieces
+# aiming at the same target are coordinated even if far apart (a bishop on b2 and a rook on g1
+# against g7), pieces close together doing nothing in common are not.
+# Games: Arkell - Aseev (Sestola 1991: the ablation method, take away a black rook and bishop and a
+# white rook and knight, and White is better, so Black's plus is the coordination; ...c5! to give
+# both bishops their diagonals); Eingorn - Aseev (Lvov 1990: from a lost position, 27...Qxe2! for
+# rook, knight and the c-pawn; the side with the extra queen gets agitated); Kharlov - Andersson
+# (Haninge 1992: rook, piece and a strong passer; the bishop must not close the rook); Ortega -
+# Brunello (CIA 2020: the queen early in the game, for rook, piece, pawn and a king that cannot
+# castle). Ortega's four chapters of a player's preparation: the exchange for a piece, the queen
+# for rook and piece, two pieces for a rook, two pawns for a piece; tools to look for, not
+# accidents.
+# Ortega's four gears (types of thinking): forced calculation, prophylaxis (the opponent's chair),
+# building up (the worst piece to a better square, the enemy's good pieces limited), schemes. The
+# position chooses the gear: without a line of contact between the armies there are no forcing
+# variations (in the engine's words, a quiescent position) and the other three gears work.
+#
+# Validation (same choice model, ALL the legal moves, 60110 decisions; what the masters did BEYOND
+# the engine and the whole meta-Cuban system). Rook and piece against the queen is rare: 571
+# decisions, mostly of Karpov and Smyslov.
+#   * confirmed, with a value (ORTE-041): the mobility of the side with rook and piece, 2.6 cp per
+#     square (about half a pawn at its average mobility, 22 squares); z=3.2, better on the hold-out
+#     games, positive for each master (z: Capablanca 1.9, Rubinstein 0.9, Smyslov 0.9, Karpov 3.3).
+#     It holds the imbalance itself (z 2.3 alone) and the activity (z 2.3 once the imbalance is
+#     counted apart): the masters valued rook and piece against the queen more than the engine,
+#     the more so the more active the pieces;
+#   * right direction, below the threshold: more pieces on the board for the side with rook and
+#     piece (z 2.0, nothing once the mobility is counted); connected rooks (z 2.3, worse on the
+#     hold-out games);
+#   * no signal: the strong passed pawn (z -0.2, 114 decisions), the fight on one flank (z -0.1,
+#     66 decisions), the extra pawn (z 0.3: the masters did not count it more than the engine), the
+#     pieces attacking the enemy king (z -1.5).
+# -------------------------------------------------------------------------------------------------
+
+concept QueenSacrifice parent School
+  name "The queen for rook and piece"
+  doc  "Lesson 5: rook and minor piece against the queen; the group counts, not the sum of its units."
+end
+
+fact queen_for_rook_piece
+  name    "Rook and piece for the queen"
+  concept Queens
+  type    flag
+  range   0 1
+  doc     "1 with a rook and a minor piece more and a queen less than the opponent"
+  value   if(queens(them) - queens(us) == 1 and rooks(us) - rooks(them) == 1 and minors(us) - minors(them) == 1, 1, 0)
+end
+
+concept RookAndPiece parent QueenSacrifice
+  name  "Rook and piece against the queen"
+  doc   "A rook and a minor piece more, a queen less: a group of pieces against the queen's group."
+  holds queen_for_rook_piece(us) == 1
+end
+concept QueenAgainstPieces parent QueenSacrifice
+  name  "Queen against rook and piece"
+  doc   "The queen against an enemy rook and minor piece: it wants exchanges, and its rook beside it."
+  holds queen_for_rook_piece(them) == 1
+end
+concept PiecesAndPasser parent QueenSacrifice
+  name  "Rook, piece and a strong passed pawn"
+  doc   "The second form of the queen sacrifice: rook, piece and a passed pawn on the 5th rank or beyond."
+  holds queen_for_rook_piece(us) == 1 and advanced_passers(us) >= 1
+end
+concept OneFlankPlay parent QueenSacrifice
+  name  "Rook and piece on one flank"
+  doc   "All the pawns on one flank: the queen and the rooks lose half their power there, a knight does not."
+  holds queen_for_rook_piece(us) == 1 and pawns_both_flanks == 0
+end
+
+relation RookAndPiece opposes QueenAgainstPieces "{Side}'s rook and piece face {Them}'s queen: the coordination of a group against the power of a single piece."
+relation PiecesAndPasser part_of RookAndPiece "{Side}'s strong passed pawn makes the second form of the queen sacrifice."
+
+principle ORTE-040
+  name     "Rook and piece against the queen: the group counts"
+  concept  QueenSacrifice
+  when     queen_for_rook_piece(us) == 1
+  requires RookAndPiece
+  score    0cp 0cp
+  say      "{Side} has rook and piece for the queen: the group counts, not the units. {Side} keeps its pieces together and avoids exchanges: each one loses the value of the group."
+  source   "Ortega, lesson 5 (the ablation method in Arkell - Aseev, Sestola 1991; Khalifman - Karpov, Dos Hermanas 1993). Data: right direction, z=2.3 on the imbalance; z=2.0 per piece kept on the board, nothing once the mobility is counted"
+end
+
+principle ORTE-041
+  name     "Without the queen, activity counts"
+  concept  QueenSacrifice
+  when     queen_for_rook_piece(us) == 1
+  requires RookAndPiece
+  scale    mobility(us)
+  score    3cp 2cp
+  where    pieces(us)
+  say      "Without the queen {Side} lives on the activity of its pieces ({scale} squares of mobility): no pawn hunting that spoils their coordination."
+  source   "Ortega, lesson 5 ('the pawn does not count, activity counts'). Choice model: z=3.2, 2.6 cp per square, better on the hold-out games; by master (cp per square): Capa 2.8, Rubi 1.5, Smys 1.4, Karp 3.8"
+end
+
+principle ORTE-042
+  name     "Rook, piece and a strong passed pawn beat the queen"
+  concept  QueenSacrifice
+  when     queen_for_rook_piece(us) == 1 and advanced_passers(us) >= 1
+  requires PiecesAndPasser
+  score    0cp 0cp
+  where    advanced_passers(us)
+  say      "{Side}'s rook and piece have a strong passed pawn ({where}): together they are worth more than {Them}'s queen."
+  source   "Ortega, lesson 5 (the pawn at least on the 5th rank; Eingorn - Aseev, Lvov 1990; Kharlov - Andersson, Haninge 1992). Data: few cases, z=-0.2"
+end
+
+principle ORTE-043
+  name     "On one flank the queen is worth half"
+  concept  QueenSacrifice
+  when     queen_for_rook_piece(us) == 1 and pawns_both_flanks == 0
+  requires OneFlankPlay
+  score    0cp 0cp
+  say      "The fight is on one flank: {Them}'s queen loses half its power, as a rook does, while a knight keeps all of it. {Side}'s rook and piece count more than their material."
+  source   "Ortega, lesson 5 (the opening diagram: rook and knight 5.5 against a queen 4.5 on half of the board). Data: few cases, z=-0.1"
+end
+
+principle ORTE-044
+  name     "With the queen: simplify and bring the rook beside it"
+  concept  QueenSacrifice
+  when     queen_for_rook_piece(them) == 1
+  requires QueenAgainstPieces
+  score    0cp 0cp
+  say      "{Side} has the queen against rook and piece: every exchange breaks {Them}'s group, and {Side}'s rook must join the queen at once, without the mentality of the extra material."
+  source   "Ortega, lesson 5 (Khalifman's error against Karpov: f4 to keep the pawns instead of activating the rook). Data: the side with the queen gains with every exchange, z=2.0 per piece, nothing once the mobility is counted"
+end
+
+principle ORTE-045
+  name     "Divorce the queen from the rook"
+  concept  QueenSacrifice
+  when     queen_for_rook_piece(us) == 1 and rooks(them) >= 1
+  requires RookAndPiece
+  score    0cp 0cp
+  say      "{Side} must keep {Them}'s rook away from the queen: a queen working with a rook is a terrible force."
+  source   "Ortega, lesson 5 (Khalifman - Karpov: ...Nd4, the total divorce of queen and rook). Not measurable on a still position"
 end
