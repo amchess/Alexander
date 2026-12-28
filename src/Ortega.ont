@@ -40,11 +40,12 @@
 #     positional exchange sacrifice (ORTE-010..013), all the rules of lessons 3 and 4 (ORTE-020..028
 #     and ORTE-030..036) and the other rules of lesson 5 (ORTE-040, ORTE-042..045); details in
 #     their sections. Ortega himself: "bishop for knight, alone, is worth nothing;
-#     it makes sense only if it builds a colour advantage". Calibrate them with matches (step 5 of
-#     the workflow) before giving them a score.
+#     it makes sense only if it builds a colour advantage". A score is given only to the rules
+#     confirmed on the masters' choices.
 # Hold-out (all legal moves): log-likelihood per decision -2.6448 -> -2.6426 with ORTE-001..004,
-# better for each of the four masters. Lessons 3 and 4 add no value; lesson 5 adds ORTE-041,
-# which changes the evaluation only with rook and piece against the queen.
+# better for each of the four masters. Lessons 3 and 4 add no value; lesson 5 adds ORTE-041.
+# Like every school, this one speaks only in the trace (THE SCHOOL'S VIEW): its values are its
+# judgement of the position, while the engine evaluates and plays according to the avatar.
 # =================================================================================================
 
 school      "Cuban school: Lexy Ortega - the colour, the technique, the schemes, the queen for rook and piece"

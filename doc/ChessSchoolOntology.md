@@ -7,7 +7,12 @@ La valutazione classica di Alexander è divisa in due parti.
 | Parte | Dove | Cambia? |
 |---|---|---|
 | **Dettagliata**: gli algoritmi che *riconoscono* i fatti (avamposto, attacco al re, pedone passato…) | `evaluate.cpp`, `pawns.cpp`, `material.cpp`, `ontology/ont_features.cpp` | No (si estende solo nel codice) |
-| **Generica**: la *conoscenza* che quegli algoritmi applicano (quanto vale un avamposto, quanto conta la mobilità, quali principi valgono) | ontologia (`ontology/`) + file `.ont` | Sì, per scuola |
+| **Generica**: la *conoscenza* che quegli algoritmi applicano (quanto vale un avamposto, quanto conta la mobilità, quali principi valgono) | ontologia (`ontology/`) + file `.ont` | Nella lettura di ogni scuola, non nella valutazione |
+
+**Una scuola parla solo nella trace.** I suoi principi, i pesi dei concetti e i valori dei
+parametri descrivono come la scuola legge la posizione: compaiono nella sezione THE SCHOOL'S VIEW
+della trace e nell'export (`ontology`), ma non entrano nella valutazione, né in ricerca né nella
+valutazione finale della trace. Il motore valuta e gioca secondo la base e l'avatar (`.avt`).
 
 La parte generica è un'**ontologia** (modello a oggetti):
 
@@ -29,7 +34,7 @@ Evaluation
  +- Threats             (peso THREATS)       param ThreatByMinor, ThreatByRook, Hanging, ...
  +- Space               (peso SPACE)         param SpaceThreshold
  +- Winnable            (peso WINNABLE)
- +- School              (peso SCHOOL)        <- concetti e principi aggiunti dalle scuole
+ +- School                                   <- concetti e principi delle scuole (solo nella trace)
 ```
 
 ### Il modello a oggetti (metamodello)
@@ -57,16 +62,17 @@ non è una sottoclasse C++ ma un oggetto, e una scuola si aggiunge senza ricompi
 
 Ogni scuola parte da una **copia nuova** dell'ontologia base (anche senza `extends`, che è
 implicito) e vi applica, nell'ordine, gli strati della sua catena. L'oggetto della base non viene mai
-modificato: tornando a `base` i parametri riprendono i valori originali e la bench è identica.
+modificato, e la valutazione resta quella della base con qualunque scuola: la bench è identica.
 
 | Una scuola può | Una scuola non può |
 |---|---|
 | aggiungere concetti, relazioni, principi, fatti derivati | togliere concetti della base |
-| specializzare pesi, valori dei parametri, forme verbali dei concetti base | togliere relazioni della base (`unrelate` è rifiutato) |
+| specializzare pesi, valori dei parametri, forme verbali dei concetti base (pesi e parametri come descrizione: non cambiano la valutazione) | togliere relazioni della base (`unrelate` è rifiutato) |
 | togliere o ridefinire ciò che ha aggiunto lei o una scuola da cui deriva (`disable`, `unrelate`, stesso id), salvo i fatti derivati | cambiare la tassonomia (`parent`) dei concetti base |
 
 Al caricamento un `info string` riassume: concetti, relazioni e parametri della base conservati;
-concetti, relazioni e principi aggiunti; pesi, parametri e forme verbali specializzati.
+concetti, relazioni e principi aggiunti; pesi, parametri e forme verbali specializzati. Un secondo
+`info string` ricorda che la scuola parla solo nella trace.
 
 L'ontologia base contiene già alcune relazioni: `Space favours Mobility`, `Mobility favours Threats`,
 `Threats opposes KingSafety`, `PassedPawns part_of PawnStructure`.
@@ -90,11 +96,13 @@ parametri ai valori originali. La bench è identica a quella del motore senza pa
   (eccezione, priorità, requisito mancante) e i legami tra i concetti. Poiché l'analisi statica ha
   senso solo in una posizione quiescente, la sezione (come tutta l'analisi statica) viene prodotta
   solo se la posizione lo è (vedi il README, "Quiescence"); nei dettagli tecnici
-  compaiono la riga `School` della matrice e la tabella dei principi con il loro esito.
+  compare la tabella dei principi con il loro esito. La valutazione finale e la matrice della
+  valutazione sono quelle del motore: la scuola non vi entra.
 
-La scuola si combina con l'**Avatar** (`.avt`): il peso effettivo di un termine è
-`peso avatar × peso scuola`. L'avatar può anche pesare l'intero termine dei principi con
-`School(mg)` / `School(eg)`.
+Il motore gioca secondo l'**Avatar** (`.avt`): la scuola non cambia la sua valutazione, né con i
+principi né con i pesi o i parametri. I pesi di una scuola sono la sua enfasi, che la sezione THE
+SCHOOL'S VIEW riporta (EMPHASIS); i suoi parametri compaiono nell'export (`ontology`) e nei
+dettagli tecnici della trace.
 
 ## 3. Formato del file `.ont`
 
@@ -220,15 +228,15 @@ Per ogni lato, un principio è valutato così:
    che non si è applicato;
 3. **eccezione** se `except` è vera;
 4. **scavalcato** se si è applicato un principio che lo sovrascrive (`overrides` o gruppo);
-5. altrimenti **applicato**: aggiunge `score × scale` (se la scala è 0 non conta).
+5. altrimenti **applicato**: vale `score × scale` (se la scala è 0 non conta), il giudizio della
+   scuola che la trace riporta.
 
 L'ordine di valutazione è calcolato al caricamento (prima ciò da cui un principio dipende); i
 principi coinvolti in un ciclo di `requires`/`overrides`/gruppi vengono esclusi con un messaggio.
 Una ridefinizione (stesso id) sostituisce *tutto* il principio, gruppo e priorità compresi.
 Il principio viene valutato **per entrambi i colori** (`us` = lato valutato, `them` = avversario):
-il contributo netto è Bianco − Nero, come per ogni termine della valutazione. Un principio con lo
-stesso id di uno ereditato lo sostituisce. Il punteggio è moltiplicato per i pesi dei concetti del
-suo ramo (escluso `School`, che pesa l'intero termine).
+il giudizio netto della scuola è Bianco − Nero. Un principio con lo stesso id di uno ereditato lo
+sostituisce. Il punteggio è moltiplicato per i pesi dei concetti del suo ramo, escluso `School`.
 
 Segnaposto di `say` per i principi: `{Side}`, `{Them}`, `{value}` (cp del principio per quel
 lato), `{where}`, `{scale}`, `{name}`.
@@ -301,23 +309,18 @@ torna all'ontologia base.
    linguaggio del GM; `source` registra le partite di riferimento.
 4. **Si verifica** con `eval` sulle posizioni delle partite: la sezione THE SCHOOL'S VIEW deve dire
    quello che direbbe il GM; la tabella tecnica mostra valore e case.
-5. **Si tara** il punteggio (match contro la base, o tuning) senza toccare il codice.
+5. **Si tara** il punteggio sulle scelte di mossa dei maestri (come per la scuola meta-cubana),
+   senza toccare il codice: è il giudizio della scuola nella trace, non cambia il gioco del motore.
 
 Per un centinaio di principi conviene un file per scuola con un concetto per capitolo
 (`Development`, `EndgameTechnique`, …) e id stabili (`CAPA-001` … `CAPA-100`).
 
 ## 5. Note tecniche
 
-* Con l'ontologia base il costo è nullo (un test booleano); i parametri ex-`constexpr` sono ora
-  variabili globali, a costo misurato nel rumore della bench.
-* Con una scuola attiva le feature sono calcolate solo se usate, una volta per colore e per
-  valutazione. I principi non sono valutati quando scatta la *lazy evaluation* (come minacce e
-  spazio). Con la scuola di esempio (18 principi, 3 concetti con `holds`) la velocità scende di
-  circa il 30%; con 100 principi conviene profilare e, se serve, compilare le espressioni in
-  bytecode e precalcolare le feature più usate.
+* I principi si valutano solo per la trace: la ricerca non li calcola, quindi una scuola non costa
+  nulla in velocità e la bench, la ricerca e le mosse sono identiche con qualunque scuola. I
+  parametri ex-`constexpr` sono variabili globali, a costo misurato nel rumore della bench.
+* Nella trace le feature sono calcolate solo se usate, una volta per colore e per posizione.
 * Cambiare scuola durante una ricerca non è previsto (come per l'avatar); le scuole caricate restano
-  in memoria, quindi un thread non legge mai memoria liberata. Dopo un cambio di scuola conviene
-  `ucinewgame` (la TT contiene valori dell'altra scuola).
-* I parametri di `pawns.cpp` e `material.cpp` non sono ancora esposti: i loro risultati sono in
-  cache (pawn/material hash) e andrebbero invalidati al cambio di scuola. Si possono già pesare
-  (`weight PawnStructure`, `weight Imbalance`) e integrare con principi.
+  in memoria, quindi un thread non legge mai memoria liberata.
+* I parametri di `pawns.cpp` e `material.cpp` non sono esposti nell'ontologia.

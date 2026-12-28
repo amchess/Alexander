@@ -32,6 +32,7 @@
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <map>
 #include <set>
 #include <sstream>
 
@@ -809,10 +810,11 @@ struct Loader {
                         name + " needs " + std::to_string(count * per) + " value(s), got "
                           + std::to_string(v.size())),
                    false;
+        // The values of a school describe it (export, technical part of the trace): they are
+        // never applied to the evaluation, because the engine plays according to the avatar
         for (int i = 0; i < count; ++i)
         {
             int mg = v[i * per], eg = per == 2 ? v[i * per + 1] : 0;
-            p->set(first + i, mg, eg);
             s.paramSets.push_back({name, first + i, mg, eg});
         }
         return true;
@@ -1526,18 +1528,32 @@ void finalize(School& s) {
         s.evaluated |= bool(c.holds);
 }
 
+// Parameter values of a school that differ from the base (the last value declared for each
+// parameter and index): described, never applied
+int declared_params(const School& s) {
+    std::map<std::pair<std::string, int>, std::pair<int, int>> last;
+    for (const auto& ps : s.paramSets)
+        last[{ps.name, ps.index}] = {ps.mg, ps.eg};
+    int n = 0;
+    for (const auto& [key, v] : last)
+        for (const auto& p : Params)
+            if (p.name == key.first)
+            {
+                const int i = key.second;
+                n += p.kind == ParamKind::Score
+                     ? (v.first != p.base[2 * i] || v.second != p.base[2 * i + 1])
+                     : v.first != p.base[i];
+                break;
+            }
+    return n;
+}
+
 void install(School* s) {
-    // Concept weights of the terms of the detailed part
+    // Concept weights of the terms of the detailed part: always those of the base. The weights
+    // of a school are its emphasis, shown in its view and in the export, never applied to the
+    // evaluation (the engine plays according to the avatar)
     for (int i = 0; i < AVATAR_NB; ++i)
         ConceptWeights[i][MG] = ConceptWeights[i][EG] = 100;
-    for (const auto& c : s->concepts)
-        if (c.weightIndex >= 0)
-        {
-            int w[2];
-            path_weight(*s, c.id, w);
-            ConceptWeights[c.weightIndex][MG] = w[0];
-            ConceptWeights[c.weightIndex][EG] = w[1];
-        }
     for (auto& p : s->principles)
     {
         // the weight of the School concept is applied to the whole term (SCHOOL_INDEX), the
@@ -1741,8 +1757,7 @@ void load_school(const std::string& spec) {
     }
     for (const auto& r : s->relations)
         addedRel += !r.builtin;
-    for (const auto& p : Params)
-        params += p.changed();
+    params = declared_params(*s);
     info("extends the base ontology: all its " + std::to_string(BaseSchool.concepts.size())
          + " concepts, " + std::to_string(BaseSchool.relations.size()) + " relations and "
          + std::to_string(Params.size()) + " parameters kept; added " + std::to_string(added)
@@ -1750,6 +1765,8 @@ void load_school(const std::string& spec) {
          + std::to_string(s->principles.size()) + " principles; specialised "
          + std::to_string(weights) + " weights, " + std::to_string(params) + " parameters, "
          + std::to_string(voices) + " verbal forms");
+    info("the school speaks only in the trace: the evaluation, and so the play, is that of the "
+         "engine and its avatar");
     Schools.push_back(std::move(s));
 }
 
@@ -1906,6 +1923,12 @@ void dump(std::ostream& os) {
             {
                 int mg, eg;
                 p->get(i, mg, eg);
+                for (auto it = s.paramSets.rbegin(); it != s.paramSets.rend(); ++it)
+                    if (it->name == p->name && it->index == i)
+                    {
+                        mg = it->mg, eg = it->eg;  // the value declared by the school
+                        break;
+                    }
                 os << "param " << p->name;
                 if (p->size > 1)
                     os << "[" << (i < int(p->labels.size()) ? p->labels[i] : std::to_string(i)) << "]";
@@ -2037,7 +2060,8 @@ std::string verbalize(const Position& pos, int phase) {
                            + std::to_string(c.weight[1]) + "%");
     if (!emph.empty())
     {
-        ss << "EMPHASIS (weight of the concepts, middlegame/endgame):\n  ";
+        ss << "EMPHASIS (weight the school gives to the concepts, middlegame/endgame; it does not "
+              "change the evaluation):\n  ";
         for (size_t i = 0; i < emph.size(); ++i)
             ss << (i ? ", " : "") << emph[i];
         ss << ".\n\n";
@@ -2198,14 +2222,13 @@ std::string technical(const Position& pos, int phase) {
         return ss.str() + "  The base ontology is active: the evaluation is the original one.\n";
     for (size_t i = 0; i < s.chain.size(); ++i)
         ss << "  layer " << i + 1 << ": " << s.chain[i] << "\n";
-    int changed = 0, holding = 0;
-    for (const auto& p : Params)
-        changed += p.changed();
+    int changed = declared_params(s), holding = 0;
     for (const auto& c : s.concepts)
         holding += bool(c.holds);
     ss << "  concepts: " << s.concepts.size() << " (" << holding << " with 'holds'), relations: "
        << s.relations.size() << ", principles: " << s.principles.size() << " ("
-       << s.order.size() << " in evaluation order), parameters changed: " << changed << "\n";
+       << s.order.size() << " in evaluation order), parameters specialised by the school (not applied): "
+       << changed << "\n";
     std::string held[COLOR_NB];
     for (Color c : {WHITE, BLACK})
         for (size_t k = 0; k < traceLog.holds[c].size(); ++k)

@@ -14,10 +14,11 @@ namespace {
 
 // [SC:trace] Terms that make up the classical evaluation (the TOTAL entry of the trace table is
 // already phase-weighted, so its MG and EG halves cannot be compared with each other).
+// [SC:ontology] no School term: the chess school speaks only in its view of the position, its
+// values are not part of the evaluation
 constexpr int EvalTerms[] = {Trace::MATERIAL, Trace::IMBALANCE, PAWN,           KNIGHT,
                              BISHOP,          ROOK,             QUEEN,          Trace::MOBILITY,
-                             KING,            Trace::THREAT,    Trace::PASSED, Trace::SPACE,
-                             Trace::SCHOOL};  // [SC:ontology]
+                             KING,            Trace::THREAT,    Trace::PASSED, Trace::SPACE};
 
 // Unweighted sum of the MG and EG halves of all the terms, White point of view
 ScoreForClassical raw_total() {
@@ -139,7 +140,6 @@ std::string generate_main_table(const Position& pos) {
     ss << print_row("King Safety", KING);
     ss << print_row("Threats", Trace::THREAT);
     ss << print_row("Space", Trace::SPACE);
-    ss << print_row("School", Trace::SCHOOL);  // [SC:ontology] principles of the chess school
     ss << "   +------------------+-------------+-------------+-------------+\n";
 
     const ScoreForClassical t_tot = raw_total();

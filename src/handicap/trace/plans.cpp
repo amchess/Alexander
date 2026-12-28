@@ -267,8 +267,7 @@ constexpr TermInfo ExplainTerms[] = {
   {BISHOP, "Bishops"},                {ROOK, "Rooks"},
   {QUEEN, "Queens"},                  {Trace::MOBILITY, "Mobility"},
   {KING, "King safety"},              {Trace::THREAT, "Threats"},
-  {Trace::PASSED, "Passed pawns"},    {Trace::SPACE, "Space"},
-  {Trace::SCHOOL, "School principles"}};  // [SC:ontology]
+  {Trace::PASSED, "Passed pawns"},    {Trace::SPACE, "Space"}};
 
 // Term-by-term difference between two snapshots (b - a), point of view of 'side':
 // (cp, term) pairs with |cp| >= 3, largest first

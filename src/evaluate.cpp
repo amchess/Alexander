@@ -960,16 +960,18 @@ Value Evaluation<T>::value() {
         score += apply_weights(spaceScore, SPACE_INDEX);
         // [SC:trace] the per-color score is already traced by the term function itself
     }
-    // [SC:ontology] Principles of the active chess school (none with the base ontology)
-    if (Ontology::has_principles())
-    {
-        const Ontology::EvalContext ctx{pos, pe, me, attackedBy, attackedBy2, kingRing, mobilityArea};
-        ScoreForClassical           school[COLOR_NB];
-        Ontology::evaluate_principles(ctx, school, T == TRACE);
-        score += apply_weights(school[WHITE] - school[BLACK], SCHOOL_INDEX);
-        if constexpr (T)
-            Trace::add(SCHOOL, school[WHITE], school[BLACK]);
-    }
+    // [SC:ontology] Principles of the active chess school (none with the base ontology). The
+    // school speaks only in the trace (its view of the position): its values never enter the
+    // evaluation, neither in the search nor in the trace, because the engine plays according
+    // to the avatar.
+    if constexpr (T)
+        if (Ontology::has_principles())
+        {
+            const Ontology::EvalContext ctx{pos,      pe,          me,      attackedBy,
+                                            attackedBy2, kingRing, mobilityArea};
+            ScoreForClassical           school[COLOR_NB];
+            Ontology::evaluate_principles(ctx, school, true);
+        }
 make_v:
     // Derive single value from mg and eg parts of score
     Value v = apply_weight<EG>(winnable(score), WINNABLE_INDEX);

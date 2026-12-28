@@ -19,8 +19,10 @@ description "Clarity, harmony of the pieces, simplification and endgame techniqu
 verbal_threshold 15
 
 # -------------------------------------------------------------------------------------------------
-# 1. EMPHASIS: weights of the base concepts (percent, middlegame endgame). 100 = base engine.
-#    A weight applies to the concept and to all its sub-concepts (Pieces -> Knights, Rooks ...).
+# 1. EMPHASIS: how the school weighs the base concepts (percent, middlegame endgame; 100 = as the
+#    base). A weight applies to the concept and to all its sub-concepts (Pieces -> Knights, Rooks
+#    ...). Like the whole school, the weights speak only in the trace: the evaluation of the engine
+#    (and of the avatar) does not change.
 # -------------------------------------------------------------------------------------------------
 weight Mobility    = 110 105     # harmony and activity of the pieces
 weight PassedPawns = 100 115     # the endgame is where advantages are converted
@@ -28,7 +30,8 @@ weight KingSafety  = 95  100     # less attacking romanticism, more positional c
 weight School      = 100 100     # weight of all the principles below
 
 # -------------------------------------------------------------------------------------------------
-# 2. PARAMETERS of the detailed part that the school sees differently
+# 2. PARAMETERS of the detailed part that the school sees differently: described in the export and
+#    in the trace, not applied
 # -------------------------------------------------------------------------------------------------
 param RookOnOpenFile[open] = 55 30          # base 49 26
 param PassedRank[rank6]    = 166 200        # base 166 184
