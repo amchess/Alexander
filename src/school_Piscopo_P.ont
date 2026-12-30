@@ -1,0 +1,83 @@
+# =================================================================================================
+# CHESS SCHOOL OF PISCOPO,P - extracted by Alexander Avatar Analyzer 2.6.6
+#
+# Extracted from the player's annotated games (82 games, 1200 decisions)
+# by a choice model on the static analysis of Alexander ('eval'): for each quiescent position with
+# the player to move, every legal move is played and resolved (static evaluation and capture-only
+# quiescence search on Alexander's classical evaluation), with the facts of the position it reaches
+# when that is quiescent; the principles are the conditions that make the player prefer a move AT
+# EQUAL ENGINE EVALUATION, with their value in cp (robust z >= 4, clustered by game).
+#
+# Hold-out games (never seen by the model: 24 games, 330 decisions), the moves
+# that lead to a quiescent position: the engine alone matches the player's move 29.3%
+# of the time, with this school 33.6%; log-likelihood -2.438 -> -2.378.
+# Usage: setoption name Chess School value <this file> (with the avatar: setoption name Avatar File).
+# =================================================================================================
+
+school      "Piscopo,P"
+extends     base
+author      "Data-driven extraction from the games of Piscopo,P (82 games, 1200 decisions)"
+description "The preferences of Piscopo,P at equal engine evaluation: 5 principles."
+
+# -------------------------------------------------------------------------------------------------
+# Contexts of the school: concepts with 'holds', required by the principles that apply only there
+# -------------------------------------------------------------------------------------------------
+concept Phase parent School
+  name "Phase of the game"
+end
+concept Opening parent Phase
+  name  "Opening"
+  holds ply <= 30
+end
+
+# -------------------------------------------------------------------------------------------------
+# Principles of Piscopo,P
+# -------------------------------------------------------------------------------------------------
+
+principle PISC-001
+  name     "Undeveloped minor pieces: more than the opponent, in the opening (malus)"
+  concept  MinorPieces
+  when     undeveloped_minors(us) > undeveloped_minors(them)
+  requires Opening
+  score    -47cp -47cp
+  say      "{Side} has more undeveloped minor pieces than {Them}, which here is no asset in the opening ({value} cp)."
+  source   "Piscopo,P games, choice model: z=-12.7"
+end
+
+principle PISC-002
+  name     "Early queen sortie (malus)"
+  concept  Queens
+  when     queen_out_early(us)
+  score    -42cp -42cp
+  say      "{Side} suffers an early queen sortie ({value} cp)."
+  source   "Piscopo,P games, choice model: z=-4.1"
+end
+
+principle PISC-003
+  name     "Knights on the rim, per unit (malus)"
+  concept  Knights
+  scale    knights_on_rim(us)
+  score    -41cp -41cp
+  say      "{Side}: knights on the rim ({scale}) ({value} cp)."
+  source   "Piscopo,P games, choice model: z=-5.2"
+end
+
+principle PISC-004
+  name     "Castled king, in the opening (bonus)"
+  concept  KingSafety
+  when     castled(us)
+  requires Opening
+  score    63cp 63cp
+  say      "{Side} has a castled king in the opening ({value} cp)."
+  source   "Piscopo,P games, choice model: z=5.4"
+end
+
+principle PISC-005
+  name     "Space, per unit, in the opening (bonus)"
+  concept  Space
+  requires Opening
+  scale    space(us)
+  score    22cp 22cp
+  say      "{Side}: space ({scale}) in the opening ({value} cp)."
+  source   "Piscopo,P games, choice model: z=7.0"
+end
